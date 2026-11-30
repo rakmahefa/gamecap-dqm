@@ -16,7 +16,7 @@ working with the network switched off.
 | --- | --- |
 | **Monster dex** | 908 monsters with dex number, rank, family, body size, base HP/MP/Attack/Defence/Agility/Wisdom, stat total, signature skill set, habitat, egg pool and special acquisition routes |
 | **Filters** | Rank (F→SS), family (8), size (S/M/G/Super G), A–Z index, free-text search, sort by any stat, pagination |
-| **Monster pages** | Portrait, badges, scaled stat bars, traits (base, +25/+50/+★ and M/G/Super G), 30-slot resistance table, equippable weapon types (all seven flags recorded), skill-point progression, rank value (位階No.) and synthesis recipes, obtain details (habitat, other-world master’s world, rebirth form and location), shared-family shortcuts, previous/next by dex number, favourites |
+| **Monster pages** | Portrait, badges, scaled stat bars, traits (base, +25/+50/+★ and M/G/Super G), 30-slot resistance table, equippable weapon types (all seven flags recorded), skill-point progression, rank value (位階No.), the synthesis section (possible parents from the reverse rank ladder, direct / family / four-monster recipes and the recipes the monster feeds as a parent), obtain details (habitat, other-world master’s world, rebirth form and location), shared-family shortcuts, previous/next by dex number, favourites |
 | **Synthesis** | Two-monster calculator using the rank values (位階配合) with special (特殊配合) and four-monster (4体配合) recipe lookup, the family-combination table, and the rebirth-monster list |
 | **Skill sets** | All 425 sets, each with the full skill-point → ability progression in English and Japanese, the monsters that learn it grouped by rank, and the 41 evolution pairs (進化元 → 進化先) |
 | **Spells & abilities** | All 303 abilities with an English effect description, type (spell, slash, skill, breath, dance), range, MP cost, the resistance each is checked against, its damage cap, the SP badge, the skill sets that teach it and the monsters that know it; every ability has its own page |
@@ -179,8 +179,10 @@ Ranks: F → E → D → C → B → A → S → SS.
 - The alchemy-key name index is complete too: 76 first halves, 110 second halves (20 of them SP-only), with the
   title and condition that unlock each one.
 - Synthesis is modelled from the scrape: all 908 records carry their rank value (位階No.), 403 are marked as
-  rank-synthesis results and 427 as special-synthesis results. 419 records carry the two- or four-monster recipe the
-  source prints on their page (67 of them four-monster); recipes the page does not print are not inferred.
+  rank-synthesis results and 419 carry a printed recipe. `specialSynth` is derived from the recipe list at load time,
+  because 8 ??? records carried the flag without a recipe. 419 records carry the two- or four-monster recipe the
+  source prints on their page (67 of them four-monster); recipes the page does not print are not inferred. Every
+  monster page reverses the rank ladder into a parent band and lists the recipes it appears in.
 - 146 records name the world of an other-world master (他国マスター). 20 records are rebirth monsters after merging
   the 19 entries of `chart/009.html`; every one of them carries the location the chart prints, and the longer
   location text a monster page states is kept instead of the chart’s shorter line.

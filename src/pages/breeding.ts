@@ -8,59 +8,13 @@ import {
   miniMon,
   rankBadge,
   recipeHtml,
+  FAMILY_COMBOS as COMBOS,
+  nextRankSynth as nextInFamily,
+  rankValue as rankNo,
+  resultFamilyFor as resultFor,
+  topRankSynth as topInFamily,
 } from '../lib';
 import type { BreedRecipe, Monster } from '../lib';
-
-/** Family-pair table for rank synthesis (位階配合), as recorded for the 3DS release.
- *  Each entry: [result family, family A, family B]. */
-const COMBOS: [string, string, string][] = [
-  ['Slime', 'Dragon', 'Zombie'],
-  ['Slime', 'Nature', 'Demon'],
-  ['Slime', 'Material', 'Zombie'],
-  ['Dragon', 'Slime', 'Nature'],
-  ['Dragon', 'Nature', 'Beast'],
-  ['Dragon', 'Beast', 'Demon'],
-  ['Nature', 'Beast', 'Material'],
-  ['Nature', 'Material', 'Demon'],
-  ['Nature', 'Demon', 'Zombie'],
-  ['Beast', 'Slime', 'Zombie'],
-  ['Beast', 'Dragon', 'Nature'],
-  ['Beast', 'Nature', 'Material'],
-  ['Material', 'Slime', 'Dragon'],
-  ['Material', 'Dragon', 'Beast'],
-  ['Material', 'Beast', 'Zombie'],
-  ['Demon', 'Slime', 'Material'],
-  ['Demon', 'Dragon', 'Material'],
-  ['Demon', 'Nature', 'Zombie'],
-  ['Zombie', 'Slime', 'Beast'],
-  ['Zombie', 'Slime', 'Demon'],
-  ['Zombie', 'Dragon', 'Demon'],
-];
-
-function resultFor(a: string, b: string): string | undefined {
-  if (!a || !b) return undefined;
-  const hit = COMBOS.find(([, x, y]) => (x === a && y === b) || (x === b && y === a));
-  return hit?.[0];
-}
-
-function rankNo(m: Monster): number {
-  return m.breed?.rankNo ?? m.no ?? 9999;
-}
-
-/** First monster of a family, above the given rank value, that rank synthesis can make. */
-function nextInFamily(family: string, above: number): Monster | undefined {
-  if (family === '???') return undefined;
-  return MONSTERS.filter(
-    (m) => m.family === family && m.breed?.rankSynth && rankNo(m) > above,
-  ).sort((a, b) => rankNo(a) - rankNo(b))[0];
-}
-
-function topInFamily(family: string): Monster | undefined {
-  if (family === '???') return undefined;
-  return MONSTERS.filter((m) => m.family === family && m.breed?.rankSynth).sort(
-    (a, b) => rankNo(b) - rankNo(a),
-  )[0];
-}
 
 /* ------------------------------------------------------------ special recipes */
 
