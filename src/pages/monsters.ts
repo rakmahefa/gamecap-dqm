@@ -421,6 +421,12 @@ function recipeCalcLink(r: BreedRecipe, result: Monster): string {
   if (r.size !== 2) return '';
   const ids = [...new Set(r.ingredients.map((i) => i.id).filter((x): x is string => Boolean(x)))];
   if (!ids.length) return '';
+  // A family recipe names one ingredient and takes any monster of `r.family` as the other
+  // parent; carry the family along so the calculator shows “Any <family>” instead of
+  // leaving the second field empty.
+  if (r.family) {
+    return `<a class="small" style="display:inline-block;margin-top:8px" href="${hashFor('breeding', { a: ids[0], bf: r.family, r: result.id })}">Open in the calculator →</a>`;
+  }
   return `<a class="small" style="display:inline-block;margin-top:8px" href="${hashFor('breeding', { a: ids[0], b: ids[1], r: result.id })}">Open in the calculator →</a>`;
 }
 

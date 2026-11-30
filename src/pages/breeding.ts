@@ -1,5 +1,6 @@
 import type { Page } from '../app';
 import {
+  FAMILIES,
   MONSTERS,
   RANKS,
   esc,
@@ -27,6 +28,13 @@ interface PairRecipe {
   ids: string[];
 }
 
+/** A calculator slot: a named monster, or the whole family a family recipe accepts
+ *  (“Any Dragon”). */
+interface ParentRef {
+  m?: Monster;
+  family?: string;
+}
+
 /** Two-monster recipes the calculator matches pairs against, derived once from the
  *  shared recipe index instead of rescanning every monster on each keystroke. */
 const PAIR_RECIPES: PairRecipe[] = RECIPES.flatMap(({ result, recipe }) => {
@@ -45,15 +53,16 @@ function fourBodyMatches(a: Monster, b: Monster): RecipeEntry[] {
   return fourMonsterRecipes(a, b);
 }
 
-function specialMatches(a: Monster, b: Monster): PairRecipe[] {
+function specialMatches(a: ParentRef, b: ParentRef): PairRecipe[] {
+  const famOf = (p: ParentRef): string | undefined => p.family ?? p.m?.family;
   return PAIR_RECIPES.filter(({ recipe, ids }) => {
     if (recipe.family) {
       return (
-        (ids[0] === a.id && b.family === recipe.family) ||
-        (ids[0] === b.id && a.family === recipe.family)
+        (ids[0] === a.m?.id && famOf(b) === recipe.family) ||
+        (ids[0] === b.m?.id && famOf(a) === recipe.family)
       );
     }
-    return (ids[0] === a.id && ids[1] === b.id) || (ids[0] === b.id && ids[1] === a.id);
+    return (ids[0] === a.m?.id && ids[1] === b.m?.id) || (ids[0] === b.m?.id && ids[1] === a.m?.id);
   });
 }
 
@@ -115,7 +124,38 @@ function resolveMonster(value: string): Monster | undefined {
   );
 }
 
-function parentCard(m: Monster): string {
+/** “Any Dragon” in a parent field means the whole family, the way a family recipe
+ *  (種族系統配合) reads. A bare family name stays a monster, because “Slime” is both. */
+function resolveFamily(value: string): string | undefined {
+  const match = /^any\s+(.+)$/i.exec(value.trim());
+  if (!match) return undefined;
+  const q = match[1].trim().toLowerCase();
+  return FAMILIES.find((f) => f.toLowerCase() === q);
+}
+
+function resolveParent(value: string): ParentRef | undefined {
+  const m = resolveMonster(value);
+  if (m) return { m };
+  const family = resolveFamily(value);
+  return family ? { family } : undefined;
+}
+
+/** A family carried in the URL (`bf=Dragon`) only counts when it is a real family. */
+function familyRef(name: string | null): ParentRef | undefined {
+  const family = FAMILIES.find((f) => f === name);
+  return family ? { family } : undefined;
+}
+
+function parentCard(p: ParentRef): string {
+  if (!p.m) {
+    return `<div class="card" style="margin:0;padding:12px 14px">
+      <strong>Any ${esc(p.family ?? '')}</strong> ${famBadge(p.family ?? '')}
+      <div class="small muted" style="margin-top:8px">
+        Family parent — any member of this family fills this slot.
+      </div>
+    </div>`;
+  }
+  const m = p.m;
   return `<div class="card" style="margin:0;padding:12px 14px">
     ${miniMon(m)}
     <div class="small muted" style="margin-top:8px">
@@ -125,7 +165,20 @@ function parentCard(m: Monster): string {
   </div>`;
 }
 
-function resultsHtml(a: Monster, b: Monster): string {
+function familyResultHtml(wild: ParentRef, other: ParentRef): string {
+  const family = wild.family ?? '';
+  const members = MONSTERS.filter((m) => m.family === family && m.id !== other.m?.id).slice(0, 12);
+  return `<div class="card" style="margin-bottom:10px">
+    <div class="small"><strong>Any ${esc(family)}</strong> · family parent</div>
+    <p class="small muted" style="margin:8px 0">
+      Rank values (位階) belong to individual monsters, so rank synthesis needs two named parents.
+      Pick a specific ${esc(family)} below to see the ladder candidates.
+    </p>
+    <div class="badge-list">${members.map(miniMon).join('')}</div>
+  </div>`;
+}
+
+function resultsHtml(a: ParentRef, b: ParentRef): string {
   const special = specialMatches(a, b);
   const blocks: string[] = [];
 
@@ -140,19 +193,29 @@ function resultsHtml(a: Monster, b: Monster): string {
         .join('')}`);
   }
 
-  if (a.id === b.id) {
+  if (!a.m || !b.m) {
+    // One slot holds a family rather than a monster: only printed recipes can answer,
+    // because rank synthesis reads each parent's own rank value.
+    blocks.push(familyResultHtml(a.m ? b : a, a.m ? a : b));
+    return blocks.join('');
+  }
+
+  const ma = a.m;
+  const mb = b.m;
+
+  if (ma.id === mb.id) {
     blocks.push(`<div class="card" style="margin-bottom:10px">
       <div class="recipe">
-        <div class="recipe-parts">${miniMon(a)}<span class="muted">＋</span>${miniMon(b)}</div>
+        <div class="recipe-parts">${miniMon(ma)}<span class="muted">＋</span>${miniMon(mb)}</div>
         <div class="recipe-arrow" aria-hidden="true">↓</div>
-        <div class="recipe-result">${miniMon(a)}</div>
+        <div class="recipe-result">${miniMon(ma)}</div>
         <div class="small muted">Same species · the same monster comes back</div>
       </div>
     </div>`);
   } else {
-    const candidates = rankCandidates(a, b);
+    const candidates = rankCandidates(ma, mb);
     const gapFamily =
-      a.family === b.family ? a.family : rankNo(a) >= rankNo(b) ? a.family : b.family;
+      ma.family === mb.family ? ma.family : rankNo(ma) >= rankNo(mb) ? ma.family : mb.family;
     blocks.push(
       candidates.length
         ? `<div class="notice info"><p><strong>Rank synthesis (位階配合).</strong> The parents’ rank values select these candidates.</p></div>
@@ -172,7 +235,7 @@ function resultsHtml(a: Monster, b: Monster): string {
     );
   }
 
-  const four = fourBodyMatches(a, b);
+  const four = fourBodyMatches(ma, mb);
   if (four.length) {
     blocks.push(`<div class="notice info"><p><strong>Four-monster recipe.</strong> These two are ingredients in a
       recipe that also needs the other grandparents listed below.</p></div>
@@ -261,8 +324,8 @@ function rebirthTable(): string {
 }
 
 export function render(params: URLSearchParams): Page {
-  const a = resolveMonster(params.get('a') ?? '');
-  const b = resolveMonster(params.get('b') ?? '');
+  const a = resolveParent(params.get('a') ?? '') ?? familyRef(params.get('af'));
+  const b = resolveParent(params.get('b') ?? '') ?? familyRef(params.get('bf'));
   const picked =
     resolveMonster(params.get('r') ?? '') ??
     MONSTERS.find((m) => m.name === 'Killing Machine 2' && m.breed?.recipes.length) ??
@@ -302,10 +365,10 @@ export function render(params: URLSearchParams): Page {
         </datalist>
         <div class="grid cols-2">
           <label class="small muted" style="display:grid;gap:4px">First parent
-            <input class="field" id="parentA" list="monsterNames" autocomplete="off" placeholder="Name or Japanese name…" value="${esc(a?.name ?? '')}" />
+            <input class="field" id="parentA" list="monsterNames" autocomplete="off" placeholder="Name or Japanese name…" value="${esc(a?.m?.name ?? '')}" />
           </label>
           <label class="small muted" style="display:grid;gap:4px">Second parent
-            <input class="field" id="parentB" list="monsterNames" autocomplete="off" placeholder="Name or Japanese name…" value="${esc(b?.name ?? '')}" />
+            <input class="field" id="parentB" list="monsterNames" autocomplete="off" placeholder="Name, or “Any Dragon”…" value="${esc(b?.m?.name ?? (b?.family ? `Any ${b.family}` : ''))}" />
           </label>
         </div>
         <div id="breedParents" class="grid cols-2" style="margin-top:12px">
@@ -318,6 +381,10 @@ export function render(params: URLSearchParams): Page {
           the source marks as rank-synthesisable. At <strong>+25</strong> a rank D-or-lower parent counts as C,
           <strong>+50</strong> pushes a B-or-lower parent to A and <strong>+★</strong> turns an S-or-lower parent into
           SS, which changes its rank value — this calculator uses the base values.
+        </p>
+        <p class="small muted" style="margin:8px 0 0">
+          A family recipe (種族系統配合) opens here with the second parent already set to
+          <em>Any &lt;family&gt;</em>, which stands for any monster of that family.
         </p>
       </section>
 
@@ -422,21 +489,28 @@ export function render(params: URLSearchParams): Page {
         const ids = readFour().map((m) => m?.id);
         return ids.every(Boolean) ? (ids as string[]) : [];
       };
-      const urlNow = (r?: string): string =>
-        hashFor('breeding', {
-          a: resolveMonster(inputA.value)?.id,
-          b: resolveMonster(inputB.value)?.id,
+      const urlNow = (r?: string): string => {
+        const pa = resolveParent(inputA.value);
+        const pb = resolveParent(inputB.value);
+        // A family parent travels as `af`/`bf` so the URL (and the link from a monster
+        // page) still opens with “Any <family>” in the field.
+        return hashFor('breeding', {
+          a: pa?.m?.id,
+          b: pb?.m?.id,
+          af: pa?.m ? undefined : pa?.family,
+          bf: pb?.m ? undefined : pb?.family,
           four: fourIds().length ? fourIds().join(',') : undefined,
           r: r ?? params.get('r') ?? undefined,
         });
+      };
 
       const paint = (): void => {
-        const ma = resolveMonster(inputA.value);
-        const mb = resolveMonster(inputB.value);
-        parents.innerHTML = `${ma ? parentCard(ma) : ''}${mb ? parentCard(mb) : ''}`;
+        const pa = resolveParent(inputA.value);
+        const pb = resolveParent(inputB.value);
+        parents.innerHTML = `${pa ? parentCard(pa) : ''}${pb ? parentCard(pb) : ''}`;
         out.innerHTML =
-          ma && mb
-            ? resultsHtml(ma, mb)
+          pa && pb
+            ? resultsHtml(pa, pb)
             : '<p class="muted small">Name two monsters — or pick them from the list — to see what the pair produces.</p>';
         history.replaceState(null, '', urlNow());
       };
