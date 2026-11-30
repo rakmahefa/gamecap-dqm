@@ -695,39 +695,51 @@ export function comboExample(m: Monster, aFamily: string, bFamily: string): Pare
   return b ? { a, b } : null;
 }
 
-export interface RecipeUse {
+export interface RecipeEntry {
   result: Monster;
   recipe: BreedRecipe;
 }
 
-const USE_AS_INGREDIENT = new Map<string, RecipeUse[]>();
-const USE_AS_FAMILY = new Map<string, RecipeUse[]>();
+function pushInto<T>(map: Map<string, T[]>, key: string, value: T): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+/** Every printed recipe with the monster it creates, in monster order. Built once at
+ *  load so no page rescans all 908 records to answer a recipe question. */
+export const RECIPES: RecipeEntry[] = [];
+const BY_INGREDIENT = new Map<string, RecipeEntry[]>();
+const BY_FAMILY = new Map<string, RecipeEntry[]>();
 for (const m of MONSTERS) {
   for (const recipe of m.breed?.recipes ?? []) {
+    const entry: RecipeEntry = { result: m, recipe };
+    RECIPES.push(entry);
     const seen = new Set<string>();
     for (const ing of recipe.ingredients) {
       if (!ing.id || seen.has(ing.id)) continue;
       seen.add(ing.id);
-      const list = USE_AS_INGREDIENT.get(ing.id) ?? [];
-      list.push({ result: m, recipe });
-      USE_AS_INGREDIENT.set(ing.id, list);
+      pushInto(BY_INGREDIENT, ing.id, entry);
     }
-    if (recipe.family) {
-      const list = USE_AS_FAMILY.get(recipe.family) ?? [];
-      list.push({ result: m, recipe });
-      USE_AS_FAMILY.set(recipe.family, list);
-    }
+    if (recipe.family) pushInto(BY_FAMILY, recipe.family, entry);
   }
 }
 
 /** Printed recipes that name this monster as an ingredient. */
-export function recipesUsing(m: Monster): RecipeUse[] {
-  return USE_AS_INGREDIENT.get(m.id) ?? [];
+export function recipesUsing(m: Monster): RecipeEntry[] {
+  return BY_INGREDIENT.get(m.id) ?? [];
 }
 
 /** Family recipes this monster can join as any member of its family. */
-export function familyRecipesUsing(m: Monster): RecipeUse[] {
-  return USE_AS_FAMILY.get(m.family) ?? [];
+export function familyRecipesUsing(m: Monster): RecipeEntry[] {
+  return BY_FAMILY.get(m.family) ?? [];
+}
+
+/** Printed four-monster recipes that take both monsters as grandparents. */
+export function fourMonsterRecipes(a: Monster, b: Monster): RecipeEntry[] {
+  return recipesUsing(a).filter(
+    (e) => e.recipe.size === 4 && e.recipe.ingredients.some((i) => i.id === b.id),
+  );
 }
 
 export function monsterCell(m: Monster): string {

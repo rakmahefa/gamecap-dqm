@@ -39,7 +39,7 @@ import {
   traitDesc as traitDescEn,
   traitHref,
 } from '../lib';
-import type { BreedRecipe, Monster, RecipeUse } from '../lib';
+import type { BreedRecipe, Monster, RecipeEntry } from '../lib';
 import { traitEn } from '../i18n';
 import { skillEntryHtml } from './reference';
 
@@ -487,7 +487,7 @@ function unsynthesisedBlock(m: Monster): string {
 }
 
 /** Compact chip for one recipe this monster can join. */
-function recipeUseChip(use: RecipeUse): string {
+function recipeUseChip(use: RecipeEntry): string {
   const r = use.recipe;
   const kind = r.size === 4 ? 'four-monster' : r.family ? `any ${esc(r.family)}` : 'two-monster';
   return `<a class="mini-mon" href="#/monster/${encodeURIComponent(use.result.id)}">

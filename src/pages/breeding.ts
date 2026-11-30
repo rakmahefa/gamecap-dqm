@@ -8,13 +8,15 @@ import {
   miniMon,
   rankBadge,
   recipeHtml,
+  RECIPES,
+  fourMonsterRecipes,
   FAMILY_COMBOS as COMBOS,
   nextRankSynth as nextInFamily,
   rankValue as rankNo,
   resultFamilyFor as resultFor,
   topRankSynth as topInFamily,
 } from '../lib';
-import type { BreedRecipe, Monster } from '../lib';
+import type { BreedRecipe, Monster, RecipeEntry } from '../lib';
 
 /* ------------------------------------------------------------ special recipes */
 
@@ -24,28 +26,22 @@ interface PairRecipe {
   ids: string[];
 }
 
-const PAIR_RECIPES: PairRecipe[] = [];
-for (const m of MONSTERS) {
-  for (const recipe of m.breed?.recipes ?? []) {
-    if (recipe.size !== 2) continue;
-    if (recipe.ingredients.length === 2 && recipe.ingredients.every((i) => i.id)) {
-      PAIR_RECIPES.push({ result: m, recipe, ids: recipe.ingredients.map((i) => i.id as string) });
-    } else if (recipe.ingredients.length === 1 && recipe.ingredients[0].id && recipe.family) {
-      PAIR_RECIPES.push({ result: m, recipe, ids: [recipe.ingredients[0].id] });
-    }
+/** Two-monster recipes the calculator matches pairs against, derived once from the
+ *  shared recipe index instead of rescanning every monster on each keystroke. */
+const PAIR_RECIPES: PairRecipe[] = RECIPES.flatMap(({ result, recipe }) => {
+  if (recipe.size !== 2) return [];
+  if (recipe.ingredients.length === 2 && recipe.ingredients.every((i) => i.id)) {
+    return [{ result, recipe, ids: recipe.ingredients.map((i) => i.id as string) }];
   }
-}
+  const only = recipe.ingredients[0];
+  if (recipe.ingredients.length === 1 && only?.id && recipe.family) {
+    return [{ result, recipe, ids: [only.id] }];
+  }
+  return [];
+});
 
-function fourBodyMatches(a: Monster, b: Monster): { result: Monster; recipe: BreedRecipe }[] {
-  const out: { result: Monster; recipe: BreedRecipe }[] = [];
-  for (const m of MONSTERS) {
-    for (const recipe of m.breed?.recipes ?? []) {
-      if (recipe.size !== 4) continue;
-      const ids = recipe.ingredients.map((i) => i.id);
-      if (ids.includes(a.id) && ids.includes(b.id)) out.push({ result: m, recipe });
-    }
-  }
-  return out;
+function fourBodyMatches(a: Monster, b: Monster): RecipeEntry[] {
+  return fourMonsterRecipes(a, b);
 }
 
 function specialMatches(a: Monster, b: Monster): PairRecipe[] {
