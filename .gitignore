@@ -6,3 +6,6 @@ dist/
 
 __pycache__/
 *.pyc
+
+# Local layout captures, not part of the site
+review/
