@@ -46,19 +46,19 @@ export function render(params: URLSearchParams): Page {
         <h1>Planning tools</h1>
         <p class="lede">
           Everything here runs on the offline dataset — no requests, no saving to a server. Build a three-monster
-          team to add up stat caps, or put two monsters side by side.
+          four-monster team to add up stat caps, or put two monsters side by side.
         </p>
       </div>
 
       <section class="card" id="builder">
-        <div class="card-head"><h2>Team builder</h2><span class="muted small">3 body slots</span></div>
+        <div class="card-head"><h2>Team builder</h2><span class="muted small">4 body slots</span></div>
         <div class="builder">
-          ${[0, 1, 2].map(slot).join('')}
+          ${[0, 1, 2, 3].map(slot).join('')}
           <div class="slot" style="border-style:solid;background:#fff">
             <div class="slot-fields">
               <table class="data summary-table" style="font-size:13px">
                 <tbody>
-                  <tr><td>Body slots used</td><td id="sumSize" class="num">0 / 3</td></tr>
+                  <tr><td>Body slots used</td><td id="sumSize" class="num">0 / 4</td></tr>
                   ${STAT_LABELS.map(([k, label]) => `<tr><td>${label} (caps)</td><td class="num" data-sum="${k}">0</td></tr>`).join('')}
                   <tr><td>Stat total</td><td class="num" data-sum="total">0</td></tr>
                 </tbody>
@@ -67,7 +67,8 @@ export function render(params: URLSearchParams): Page {
           </div>
         </div>
         <p class="small muted" style="margin-top:10px;margin-bottom:0">
-          Body slots: S = 1, M = 2, G = 3, Super G = 4. Values are base stat caps, not levelled stats.
+          Body slots: S = 1, M = 2, G = 3, Super G = 4 — the party holds four slots, so it takes four S
+          monsters, two M, or one Super G on its own. Values are base stat caps, not levelled stats.
         </p>
       </section>
 
@@ -102,8 +103,8 @@ export function render(params: URLSearchParams): Page {
           totals.total += sumStats(m);
         }
         if (sumSize) {
-          sumSize.textContent = `${slots} / 3`;
-          sumSize.style.color = slots > 3 ? '#b5402f' : '';
+          sumSize.textContent = `${slots} / 4`;
+          sumSize.style.color = slots > 4 ? '#b5402f' : '';
         }
         sumCells.forEach((cell) => {
           const key = cell.dataset.sum as string;

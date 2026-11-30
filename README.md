@@ -17,7 +17,7 @@ working with the network switched off.
 | **Monster dex** | 908 monsters with dex number, rank, family, body size, base HP/MP/Attack/Defence/Agility/Wisdom, stat total, signature skill set, habitat, egg pool and special acquisition routes |
 | **Filters** | Rank (F→SS), family (8), size (S/M/G/Super G), A–Z index, free-text search, sort by any stat, pagination |
 | **Monster pages** | Portrait, badges, scaled stat bars, traits (base, +25/+50/+★ and M/G/Super G), 30-slot resistance table, equippable weapon types (all seven flags recorded), skill-point progression, rank value (位階No.), the synthesis section (possible parents from the reverse rank ladder, direct / family / four-monster recipes and the recipes the monster feeds as a parent), obtain details (habitat, other-world master’s world, rebirth form and location), shared-family shortcuts, previous/next by dex number, favourites |
-| **Synthesis** | Two-monster calculator using the rank values (位階配合) with special (特殊配合) and four-monster (4体配合) recipe lookup, a four-grandparent calculator that matches the printed 4体配合 recipes, the family-combination table, and the rebirth-monster list |
+| **Synthesis** | Two-monster calculator using the rank values (位階配合) with +25 / +50 / +★ plus selections per parent, the effective rank and unlocked traits of each result, special (特殊配合) and four-monster (4体配合) recipe lookup, a four-grandparent calculator that matches the printed 4体配合 recipes, the family-combination table, and the rebirth-monster list |
 | **Skill sets** | All 425 sets, each with the full skill-point → ability progression in English and Japanese, the monsters that learn it grouped by rank, and the 41 evolution pairs (進化元 → 進化先) |
 | **Spells & abilities** | All 303 abilities with an English effect description, type (spell, slash, skill, breath, dance), range, MP cost, the resistance each is checked against, its damage cap, the SP badge, the skill sets that teach it and the monsters that know it; every ability has its own page |
 | **Traits** | All 240 traits with their classification (combat, resistance, support, stats, drawback), an English effect description (base and SP version), the monsters that hold them as a base trait, at a plus value or by body size, the skill sets that grant them and the 3DS new-life builds that pass them on; the traits a monster unlocks at +25/+50/+★ stay on its page |
@@ -30,7 +30,7 @@ working with the network switched off.
 | **Arena** | The four class cups with entry fee, prize, every opponent and its HP and the reference’s notes for each round, plus the endurance battle’s streak rewards and where a loss sends you back |
 | **Guides** | Translated system articles: new-life synthesis, scouting, mini medals, the 15 scout quests and the SP online matchmaking |
 | **Kameha exchange** | All 353 monsters the Kameha prince hands out, with the route of each one (scout, other-world master, synthesis, egg, key, other) |
-| **Tools** | Three-slot team builder with summed stat caps, and a two-monster stat comparison |
+| **Tools** | Four-slot team builder (S = 1, M = 2, G = 3, Super G = 4 slots) with summed stat caps, and a two-monster stat comparison |
 | **Rebirth monsters** | Every record the source tags as a rebirth monster (転生モンスター) — the 19 rows of the rebirth chart plus the one only a monster page records — with the monster each is the rebirth of and its location |
 
 ---

@@ -3,6 +3,8 @@ import {
   FAMILIES,
   MONSTERS,
   RANKS,
+  TRAIT_DETAIL_BY_JP,
+  traitHref,
   esc,
   famBadge,
   hashFor,
@@ -19,6 +21,93 @@ import {
   topRankSynth as topInFamily,
 } from '../lib';
 import type { BreedRecipe, Monster, RecipeEntry } from '../lib';
+import { traitEn } from '../i18n';
+
+/* ------------------------------------------------------------ plus values */
+
+/** Plus-value levels a parent can hold. The two parents' values add up, which fixes
+ *  the tier the result reaches (25 / 50 / 100 = +★). */
+const PLUS_LEVELS: { key: string; label: string; value: number }[] = [
+  { key: '', label: 'No plus value', value: 0 },
+  { key: '+25', label: '+25', value: 25 },
+  { key: '+50', label: '+50', value: 50 },
+  { key: '+★', label: '+★', value: 100 },
+];
+
+const PLUS_TIERS = ['+25', '+50', '+★'];
+
+function plusKeyOf(raw: string | null | undefined): string {
+  return PLUS_LEVELS.some((p) => p.key === (raw ?? '')) ? (raw ?? '') : '';
+}
+
+function plusValueOf(key: string): number {
+  return PLUS_LEVELS.find((p) => p.key === key)?.value ?? 0;
+}
+
+function tierFor(value: number): string {
+  if (value >= 100) return '+★';
+  if (value >= 50) return '+50';
+  if (value >= 25) return '+25';
+  return '';
+}
+
+/** The rule the source prints: +25 counts a rank-D-or-lower parent as C, +50 a
+ *  B-or-lower one as A and +★ an S-or-lower one as SS. */
+function effectiveRank(m: Monster, plus: number): string {
+  const base = RANKS.indexOf(m.rank);
+  const floor =
+    plus >= 100
+      ? RANKS.indexOf('SS')
+      : plus >= 50
+        ? RANKS.indexOf('A')
+        : plus >= 25
+          ? RANKS.indexOf('C')
+          : base;
+  return RANKS[Math.max(base, floor)];
+}
+
+function traitName(jp: string): string {
+  const label = esc(traitEn(jp) ?? jp);
+  return TRAIT_DETAIL_BY_JP.has(jp) ? `<a href="${traitHref(jp)}">${label}</a>` : label;
+}
+
+function plusTraitsHtml(m: Monster, plus: number): string {
+  if (!m.traits.plus.length) return '';
+  const reached = tierFor(plus);
+  const on = (tier: string): boolean =>
+    reached !== '' && PLUS_TIERS.indexOf(tier) <= PLUS_TIERS.indexOf(reached);
+  return `<div class="small" style="margin-top:6px">
+    <span class="muted">Plus traits</span>
+    ${m.traits.plus
+      .map(
+        (p) => `<span class="${on(p.tier) ? '' : 'muted'}"><span class="badge ${on(p.tier) ? 'tag-gold' : ''}">${esc(p.tier)}</span> ${traitName(p.name)}</span>`,
+      )
+      .join(' · ')}
+  </div>`;
+}
+
+function sizeTraitsHtml(m: Monster): string {
+  if (!m.traits.size.length) return '';
+  const own = m.size === 'Super G' ? '超G' : m.size;
+  return `<div class="small" style="margin-top:4px">
+    <span class="muted">Size traits</span>
+    ${m.traits.size
+      .map(
+        (t) => `<span class="${t.size === own ? '' : 'muted'}"><span class="badge size">${esc(t.size)}</span> ${traitName(t.name)}</span>`,
+      )
+      .join(' · ')}
+  </div>`;
+}
+
+/** Rank, 位階 and the traits a monster unlocks at the plus value its parents add up to. */
+function loadoutHtml(m: Monster, plus: number): string {
+  const eff = effectiveRank(m, plus);
+  const tier = tierFor(plus);
+  const shift = tier && eff !== m.rank ? ` · at ${esc(tier)} counts as ${rankBadge(eff)}` : '';
+  return `<div class="small" style="margin-top:8px">
+    Rank ${rankBadge(m.rank)} · <span class="muted">位階 ${rankNo(m)}</span>${shift}
+  </div>${plusTraitsHtml(m, plus)}${sizeTraitsHtml(m)}`;
+}
 
 /* ------------------------------------------------------------ special recipes */
 
@@ -146,7 +235,7 @@ function familyRef(name: string | null): ParentRef | undefined {
   return family ? { family } : undefined;
 }
 
-function parentCard(p: ParentRef): string {
+function parentCard(p: ParentRef, plus = 0): string {
   if (!p.m) {
     return `<div class="card" style="margin:0;padding:12px 14px">
       <strong>Any ${esc(p.family ?? '')}</strong> ${famBadge(p.family ?? '')}
@@ -156,10 +245,13 @@ function parentCard(p: ParentRef): string {
     </div>`;
   }
   const m = p.m;
+  const eff = effectiveRank(m, plus);
+  const tier = tierFor(plus);
+  const shift = tier && eff !== m.rank ? ` → at ${esc(tier)} counts as ${rankBadge(eff)}` : '';
   return `<div class="card" style="margin:0;padding:12px 14px">
     ${miniMon(m)}
     <div class="small muted" style="margin-top:8px">
-      Rank value <strong>${rankNo(m)}</strong> · ${famBadge(m.family)} · ${rankBadge(m.rank)}
+      Rank value <strong>${rankNo(m)}</strong> · ${famBadge(m.family)} · ${rankBadge(m.rank)}${shift}
       ${m.breed?.rankSynth ? '' : '<span class="badge tag-red">Not made by rank synthesis</span>'}
     </div>
   </div>`;
@@ -178,7 +270,7 @@ function familyResultHtml(wild: ParentRef, other: ParentRef): string {
   </div>`;
 }
 
-function resultsHtml(a: ParentRef, b: ParentRef): string {
+function resultsHtml(a: ParentRef, b: ParentRef, plus = 0): string {
   const special = specialMatches(a, b);
   const blocks: string[] = [];
 
@@ -187,7 +279,7 @@ function resultsHtml(a: ParentRef, b: ParentRef): string {
       ${special
         .map(
           ({ result, recipe }) => `<div class="card" style="margin-bottom:10px">
-            ${recipeHtml(recipe, result)}
+            ${recipeHtml(recipe, result)}${loadoutHtml(result, plus)}
           </div>`,
         )
         .join('')}`);
@@ -210,7 +302,7 @@ function resultsHtml(a: ParentRef, b: ParentRef): string {
         <div class="recipe-arrow" aria-hidden="true">↓</div>
         <div class="recipe-result">${miniMon(ma)}</div>
         <div class="small muted">Same species · the same monster comes back</div>
-      </div>
+      </div>${loadoutHtml(ma, plus)}
     </div>`);
   } else {
     const candidates = rankCandidates(ma, mb);
@@ -225,6 +317,7 @@ function resultsHtml(a: ParentRef, b: ParentRef): string {
                  ({ m, note }) => `<div class="card" style="margin:0;padding:12px 14px">
                    ${miniMon(m)}
                    <div class="small muted" style="margin-top:8px">${esc(note)} Rank value ${rankNo(m)}.</div>
+                   ${loadoutHtml(m, plus)}
                  </div>`,
                )
                .join('')}
@@ -240,7 +333,9 @@ function resultsHtml(a: ParentRef, b: ParentRef): string {
     blocks.push(`<div class="notice info"><p><strong>Four-monster recipe.</strong> These two are ingredients in a
       recipe that also needs the other grandparents listed below.</p></div>
       ${four
-        .map(({ result, recipe }) => `<div class="card" style="margin-bottom:10px">${recipeHtml(recipe, result)}</div>`)
+        .map(
+          ({ result, recipe }) => `<div class="card" style="margin-bottom:10px">${recipeHtml(recipe, result)}${loadoutHtml(result, plus)}</div>`,
+        )
         .join('')}`);
   }
 
@@ -274,6 +369,12 @@ function fourInputs(mons: (Monster | undefined)[]): string {
       </label>`,
     )
     .join('');
+}
+
+function plusOptions(selected: string): string {
+  return PLUS_LEVELS.map(
+    (p) => `<option value="${p.key}" ${p.key === selected ? 'selected' : ''}>${p.label}</option>`,
+  ).join('');
 }
 
 function recipePicker(): string {
@@ -326,6 +427,9 @@ function rebirthTable(): string {
 export function render(params: URLSearchParams): Page {
   const a = resolveParent(params.get('a') ?? '') ?? familyRef(params.get('af'));
   const b = resolveParent(params.get('b') ?? '') ?? familyRef(params.get('bf'));
+  const plusAKey = plusKeyOf(params.get('pa'));
+  const plusBKey = plusKeyOf(params.get('pb'));
+  const pairPlus = plusValueOf(plusAKey) + plusValueOf(plusBKey);
   const picked =
     resolveMonster(params.get('r') ?? '') ??
     MONSTERS.find((m) => m.name === 'Killing Machine 2' && m.breed?.recipes.length) ??
@@ -333,7 +437,7 @@ export function render(params: URLSearchParams): Page {
 
   const initialOut =
     a && b
-      ? resultsHtml(a, b)
+      ? resultsHtml(a, b, pairPlus)
       : `<p class="muted small">Name two monsters — or pick them from the list — to see what the pair produces.</p>`;
   const fourInit = (params.get('four') ?? '')
     .split(',')
@@ -366,13 +470,15 @@ export function render(params: URLSearchParams): Page {
         <div class="grid cols-2">
           <label class="small muted" style="display:grid;gap:4px">First parent
             <input class="field" id="parentA" list="monsterNames" autocomplete="off" placeholder="Name or Japanese name…" value="${esc(a?.m?.name ?? '')}" />
+            <select class="field" id="plusA" aria-label="First parent plus value">${plusOptions(plusAKey)}</select>
           </label>
           <label class="small muted" style="display:grid;gap:4px">Second parent
             <input class="field" id="parentB" list="monsterNames" autocomplete="off" placeholder="Name, or “Any Dragon”…" value="${esc(b?.m?.name ?? (b?.family ? `Any ${b.family}` : ''))}" />
+            <select class="field" id="plusB" aria-label="Second parent plus value">${plusOptions(plusBKey)}</select>
           </label>
         </div>
         <div id="breedParents" class="grid cols-2" style="margin-top:12px">
-          ${a ? parentCard(a) : ''}${b ? parentCard(b) : ''}
+          ${a ? parentCard(a, plusValueOf(plusAKey)) : ''}${b ? parentCard(b, plusValueOf(plusBKey)) : ''}
         </div>
         <div id="breedResult" style="margin-top:14px">${initialOut}</div>
         <p class="small muted" style="margin:12px 0 0">
@@ -380,7 +486,9 @@ export function render(params: URLSearchParams): Page {
           order). A pair of the same species returns that species; a pair in one family climbs to the next monster
           the source marks as rank-synthesisable. At <strong>+25</strong> a rank D-or-lower parent counts as C,
           <strong>+50</strong> pushes a B-or-lower parent to A and <strong>+★</strong> turns an S-or-lower parent into
-          SS, which changes its rank value — this calculator uses the base values.
+          SS, which changes its rank value. The plus selects above apply that printed rule to each parent and add
+          the two values up for the result: its rank, its 位階 and the traits it reaches at +25 / +50 / +★ and by
+          body size. The ladder windows themselves still use the base rank values.
         </p>
         <p class="small muted" style="margin:8px 0 0">
           A family recipe (種族系統配合) opens here with the second parent already set to
@@ -489,6 +597,11 @@ export function render(params: URLSearchParams): Page {
         const ids = readFour().map((m) => m?.id);
         return ids.every(Boolean) ? (ids as string[]) : [];
       };
+      const plusSelA = document.getElementById('plusA') as HTMLSelectElement | null;
+      const plusSelB = document.getElementById('plusB') as HTMLSelectElement | null;
+      const plusOf = (el: HTMLSelectElement | null): number => plusValueOf(plusKeyOf(el?.value));
+      const pairPlus = (): number => plusOf(plusSelA) + plusOf(plusSelB);
+
       const urlNow = (r?: string): string => {
         const pa = resolveParent(inputA.value);
         const pb = resolveParent(inputB.value);
@@ -499,6 +612,8 @@ export function render(params: URLSearchParams): Page {
           b: pb?.m?.id,
           af: pa?.m ? undefined : pa?.family,
           bf: pb?.m ? undefined : pb?.family,
+          pa: plusKeyOf(plusSelA?.value) || undefined,
+          pb: plusKeyOf(plusSelB?.value) || undefined,
           four: fourIds().length ? fourIds().join(',') : undefined,
           r: r ?? params.get('r') ?? undefined,
         });
@@ -507,10 +622,10 @@ export function render(params: URLSearchParams): Page {
       const paint = (): void => {
         const pa = resolveParent(inputA.value);
         const pb = resolveParent(inputB.value);
-        parents.innerHTML = `${pa ? parentCard(pa) : ''}${pb ? parentCard(pb) : ''}`;
+        parents.innerHTML = `${pa ? parentCard(pa, plusOf(plusSelA)) : ''}${pb ? parentCard(pb, plusOf(plusSelB)) : ''}`;
         out.innerHTML =
           pa && pb
-            ? resultsHtml(pa, pb)
+            ? resultsHtml(pa, pb, pairPlus())
             : '<p class="muted small">Name two monsters — or pick them from the list — to see what the pair produces.</p>';
         history.replaceState(null, '', urlNow());
       };
@@ -528,6 +643,8 @@ export function render(params: URLSearchParams): Page {
       }
       inputA.addEventListener('change', paint);
       inputB.addEventListener('change', paint);
+      plusSelA?.addEventListener('change', paint);
+      plusSelB?.addEventListener('change', paint);
       inputA.addEventListener('keydown', (ev) => {
         if (ev.key === 'Enter') paint();
       });
