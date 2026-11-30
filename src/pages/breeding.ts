@@ -10,6 +10,7 @@ import {
   recipeHtml,
   RECIPES,
   fourMonsterRecipes,
+  fourMonsterRecipeFor,
   FAMILY_COMBOS as COMBOS,
   nextRankSynth as nextInFamily,
   rankValue as rankNo,
@@ -183,6 +184,35 @@ function resultsHtml(a: Monster, b: Monster): string {
   return blocks.join('');
 }
 
+/* ------------------------------------------------------------ four-monster recipes */
+
+function fourResultHtml(mons: (Monster | undefined)[]): string {
+  if (mons.some((m) => !m)) {
+    return `<p class="muted small">Name all four grandparents to check them against the printed four-monster recipes.</p>`;
+  }
+  const found = fourMonsterRecipeFor(mons);
+  if (!found.length) {
+    return `<div class="notice"><p><strong>No printed four-monster recipe.</strong> No recipe the source records takes
+      exactly these four grandparents. A recipe only counts when every grandparent is the recorded monster, repeated
+      as often as the recipe repeats it.</p></div>`;
+  }
+  return `<div class="notice info"><p><strong>Four-monster recipe (4体配合).</strong> These four grandparents match a recipe
+    the source records.</p></div>
+    ${found
+      .map(({ result, recipe }) => `<div class="card" style="margin-bottom:10px">${recipeHtml(recipe, result)}</div>`)
+      .join('')}`;
+}
+
+function fourInputs(mons: (Monster | undefined)[]): string {
+  return ['First grandparent', 'Second grandparent', 'Third grandparent', 'Fourth grandparent']
+    .map(
+      (label, i) => `<label class="small muted" style="display:grid;gap:4px">${label}
+        <input class="field" id="four${'ABCD'[i]}" list="monsterNames" autocomplete="off" placeholder="Name or Japanese name…" value="${esc(mons[i]?.name ?? '')}" />
+      </label>`,
+    )
+    .join('');
+}
+
 function recipePicker(): string {
   const list = MONSTERS.filter((m) => (m.breed?.recipes.length ?? 0) > 0).sort(
     (a, b) => rankNo(a) - rankNo(b) || a.name.localeCompare(b.name),
@@ -242,6 +272,12 @@ export function render(params: URLSearchParams): Page {
     a && b
       ? resultsHtml(a, b)
       : `<p class="muted small">Name two monsters — or pick them from the list — to see what the pair produces.</p>`;
+  const fourInit = (params.get('four') ?? '')
+    .split(',')
+    .filter(Boolean)
+    .map((id) => resolveMonster(id));
+  const four = [0, 1, 2, 3].map((i) => fourInit[i]);
+  const initialFour = fourResultHtml(four);
   const initialRecipe = picked
     ? picked.breed?.recipes.map((r) => `<div class="card" style="margin-bottom:10px">${recipeHtml(r, picked)}</div>`).join('') ??
       ''
@@ -282,6 +318,17 @@ export function render(params: URLSearchParams): Page {
           the source marks as rank-synthesisable. At <strong>+25</strong> a rank D-or-lower parent counts as C,
           <strong>+50</strong> pushes a B-or-lower parent to A and <strong>+★</strong> turns an S-or-lower parent into
           SS, which changes its rank value — this calculator uses the base values.
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>Four-monster calculator</h2><span class="muted small">4体配合</span></div>
+        <div class="grid cols-2">${fourInputs(four)}</div>
+        <div id="fourResult" style="margin-top:14px">${initialFour}</div>
+        <p class="small muted" style="margin:12px 0 0">
+          A four-monster recipe takes all four grandparents at once, not two. Feed the same name twice where the
+          recipe prints it twice — <em>Ghost ×4</em> means four Ghosts, <em>Mischievous Mole ×2 + Oni Clubber ×2</em>
+          means both pairs. Opening a recipe from a monster page fills these fields in.
         </p>
       </section>
 
@@ -366,6 +413,23 @@ export function render(params: URLSearchParams): Page {
       const parents = document.getElementById('breedParents');
       if (!inputA || !inputB || !out || !parents) return;
 
+      const fourEls = ['fourA', 'fourB', 'fourC', 'fourD'].map(
+        (id) => document.getElementById(id) as HTMLInputElement | null,
+      );
+      const fourOut = document.getElementById('fourResult');
+      const readFour = (): (Monster | undefined)[] => fourEls.map((el) => resolveMonster(el?.value ?? ''));
+      const fourIds = (): string[] => {
+        const ids = readFour().map((m) => m?.id);
+        return ids.every(Boolean) ? (ids as string[]) : [];
+      };
+      const urlNow = (r?: string): string =>
+        hashFor('breeding', {
+          a: resolveMonster(inputA.value)?.id,
+          b: resolveMonster(inputB.value)?.id,
+          four: fourIds().length ? fourIds().join(',') : undefined,
+          r: r ?? params.get('r') ?? undefined,
+        });
+
       const paint = (): void => {
         const ma = resolveMonster(inputA.value);
         const mb = resolveMonster(inputB.value);
@@ -374,9 +438,20 @@ export function render(params: URLSearchParams): Page {
           ma && mb
             ? resultsHtml(ma, mb)
             : '<p class="muted small">Name two monsters — or pick them from the list — to see what the pair produces.</p>';
-        const url = hashFor('breeding', { a: ma?.id, b: mb?.id, r: params.get('r') ?? undefined });
-        history.replaceState(null, '', url);
+        history.replaceState(null, '', urlNow());
       };
+
+      const paintFour = (): void => {
+        if (!fourOut) return;
+        fourOut.innerHTML = fourResultHtml(readFour());
+        history.replaceState(null, '', urlNow());
+      };
+      for (const el of fourEls) {
+        el?.addEventListener('change', paintFour);
+        el?.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') paintFour();
+        });
+      }
       inputA.addEventListener('change', paint);
       inputB.addEventListener('change', paint);
       inputA.addEventListener('keydown', (ev) => {
@@ -396,9 +471,7 @@ export function render(params: URLSearchParams): Page {
             ? (m.breed?.recipes.map((r) => `<div class="card" style="margin-bottom:10px">${recipeHtml(r, m)}</div>`).join('') ??
               '')
             : '';
-          const ma = resolveMonster(inputA.value);
-          const mb = resolveMonster(inputB.value);
-          history.replaceState(null, '', hashFor('breeding', { a: ma?.id, b: mb?.id, r: m?.id }));
+          history.replaceState(null, '', urlNow(m?.id));
         });
       }
     },

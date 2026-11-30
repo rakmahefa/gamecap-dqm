@@ -742,6 +742,18 @@ export function fourMonsterRecipes(a: Monster, b: Monster): RecipeEntry[] {
   );
 }
 
+/** Printed four-monster recipes that take exactly these four grandparents, in any
+ *  order, with repeats counted (`Ghost ×4` needs the same name four times). */
+export function fourMonsterRecipeFor(mons: (Monster | undefined)[]): RecipeEntry[] {
+  if (mons.length !== 4 || mons.some((m) => !m)) return [];
+  const [a, b] = mons as Monster[];
+  const want = (mons as Monster[]).map((m) => m.id).sort().join('\n');
+  return fourMonsterRecipes(a, b).filter((e) => {
+    const ids = e.recipe.ingredients.map((i) => i.id ?? '').sort().join('\n');
+    return e.recipe.ingredients.length === 4 && ids === want;
+  });
+}
+
 export function monsterCell(m: Monster): string {
   return `<div class="m-name">
     <img src="${iconSrc(m.icon)}" alt="" loading="lazy" width="34" height="34" />

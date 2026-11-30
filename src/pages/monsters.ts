@@ -410,9 +410,14 @@ function skillPointBlock(m: Monster): string {
   </section>`;
 }
 
-/** Link that opens a printed two-monster recipe in the calculator. Four-monster
- *  recipes need all four grandparents, which the two-parent calculator cannot show. */
+/** Link that opens a printed recipe in the calculator: a two-monster recipe fills the
+ *  parent fields, a four-monster one fills the four grandparent fields. */
 function recipeCalcLink(r: BreedRecipe, result: Monster): string {
+  if (r.size === 4) {
+    const ids = r.ingredients.map((i) => i.id).filter((x): x is string => Boolean(x));
+    if (ids.length !== 4) return '';
+    return `<a class="small" style="display:inline-block;margin-top:8px" href="${hashFor('breeding', { four: ids.join(','), r: result.id })}">Open in the calculator →</a>`;
+  }
   if (r.size !== 2) return '';
   const ids = [...new Set(r.ingredients.map((i) => i.id).filter((x): x is string => Boolean(x)))];
   if (!ids.length) return '';
