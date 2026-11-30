@@ -43,8 +43,9 @@ descriptions anglaises, puis des effets d'**objets** et d'**armes**.
    ne sont pas traduits (seule la note chiffrée l'est implicitement par son format).
 11. **Voisins d'élément** : la fiche capacité affiche au plus 24 capacités du même élément pour rester lisible.
 12. **Habitat des monstres** : absent pour les boss, monstres d'œuf, d'événement et de synthèse (≈ 651 fiches).
-13. **Recherche globale** : l'en-tête ne cherche que parmi les monstres (pas les capacités, traits, objets,
-    armes).
+13. **Recherche globale** : l'en-tête et la page `#/search` couvrent désormais les monstres, les compétences,
+    les capacités, les traits, les objets, les armes et les clés. Les résultats d'objets, d'armes et de clés
+    renvoient vers leur tableau filtré (`?q=`), faute de fiche dédiée.
 14. **Pas de tests automatisés** dans le dépôt : la vérification reste `npm run build` + inspection manuelle.
 
 ## Comment régénérer

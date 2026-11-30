@@ -657,24 +657,6 @@ export function sortMonsters(list: Monster[], sort: string): Monster[] {
   }
 }
 
-export function searchMonsters(term: string, limit = 8): Monster[] {
-  const q = term.trim().toLowerCase();
-  if (!q) return [];
-  const scored: { m: Monster; s: number }[] = [];
-  for (const m of MONSTERS) {
-    const name = m.name.toLowerCase();
-    let s = -1;
-    if (name === q) s = 0;
-    else if (name.startsWith(q)) s = 1;
-    else if (name.includes(q)) s = 2;
-    else if (m.jp.includes(term.trim())) s = 3;
-    else if (m.skill.toLowerCase().includes(q)) s = 4;
-    if (s >= 0) scored.push({ m, s });
-  }
-  scored.sort((a, b) => a.s - b.s || a.m.name.localeCompare(b.m.name));
-  return scored.slice(0, limit).map((x) => x.m);
-}
-
 export function representative(family: string): Monster | undefined {
   return MONSTERS.find((m) => m.family === family && (m.no ?? 9999) > 2);
 }

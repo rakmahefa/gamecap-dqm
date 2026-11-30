@@ -248,7 +248,8 @@ export function renderList(params: URLSearchParams): Page {
       document.querySelectorAll<HTMLTableCellElement>('th[data-sort]').forEach((th) => {
         th.classList.add('sortable');
         th.addEventListener('click', () => {
-          state.sort = state.sort === 'total' ? 'dex' : 'total';
+          // Sort by the column the header names (the dex number here), not by stat total.
+          state.sort = th.dataset.sort ?? 'dex';
           if (sort) sort.value = state.sort;
           paint();
         });
@@ -426,7 +427,7 @@ function synthesisBlock(m: Monster): string {
             b.rankSynth ? ' Use the rank ladder: a same-family pair above its rank value can produce it.' : ''
           }</p>`
     }
-    <a class="btn" style="margin-top:12px" href="${hashFor('breeding', { a: m.id })}>Open in the synthesis calculator</a>
+    <a class="btn" style="margin-top:12px" href="${hashFor('breeding', { a: m.id })}">Open in the synthesis calculator</a>
   </section>`;
 }
 
