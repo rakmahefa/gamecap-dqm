@@ -260,6 +260,16 @@ export interface KeyName {
 }
 
 export const MONSTERS = rawMonsters as unknown as Monster[];
+
+/* `specialSynth` in the generated JSON is stale on eight ??? records, which carry the
+ * flag without a printed recipe. Derive it from the recipes so a monster page can never
+ * claim both "a recipe produces it" and "the source records no special recipe". */
+for (const m of MONSTERS) {
+  if (!m.breed) continue;
+  m.breed.recipes ??= [];
+  m.breed.specialSynth = m.breed.recipes.length > 0;
+}
+
 export const SKILLS = rawSkills as unknown as SkillSet[];
 export const TRAIT_DESC = rawTraitDesc as unknown as Record<string, string[]>;
 export const ABILITY_LIST = rawAbilities as unknown as AbilityEntry[];
@@ -540,6 +550,184 @@ export function recipeHtml(r: BreedRecipe, result: Monster): string {
     <div class="recipe-result">${miniMon(result)}</div>
     <div class="small muted">${r.size === 4 ? 'Four-monster recipe' : 'Two-monster recipe'}</div>
   </div>`;
+}
+
+/* ------------------------------------------------------------ synthesis model */
+
+/** Family-pair table for rank synthesis (位階配合), as recorded for the 3DS release.
+ *  Each entry: [result family, family A, family B]. */
+export const FAMILY_COMBOS: [string, string, string][] = [
+  ['Slime', 'Dragon', 'Zombie'],
+  ['Slime', 'Nature', 'Demon'],
+  ['Slime', 'Material', 'Zombie'],
+  ['Dragon', 'Slime', 'Nature'],
+  ['Dragon', 'Nature', 'Beast'],
+  ['Dragon', 'Beast', 'Demon'],
+  ['Nature', 'Beast', 'Material'],
+  ['Nature', 'Material', 'Demon'],
+  ['Nature', 'Demon', 'Zombie'],
+  ['Beast', 'Slime', 'Zombie'],
+  ['Beast', 'Dragon', 'Nature'],
+  ['Beast', 'Nature', 'Material'],
+  ['Material', 'Slime', 'Dragon'],
+  ['Material', 'Dragon', 'Beast'],
+  ['Material', 'Beast', 'Zombie'],
+  ['Demon', 'Slime', 'Material'],
+  ['Demon', 'Dragon', 'Material'],
+  ['Demon', 'Nature', 'Zombie'],
+  ['Zombie', 'Slime', 'Beast'],
+  ['Zombie', 'Slime', 'Demon'],
+  ['Zombie', 'Dragon', 'Demon'],
+];
+
+/** 位階No. — the hidden rank order rank synthesis uses (equal to the dex order). */
+export function rankValue(m: Monster): number {
+  return m.breed?.rankNo ?? m.no ?? 9999;
+}
+
+/** Family a pair of different families adds as its third candidate, if any. */
+export function resultFamilyFor(a: string, b: string): string | undefined {
+  if (!a || !b || a === b) return undefined;
+  return FAMILY_COMBOS.find(([, x, y]) => (x === a && y === b) || (x === b && y === a))?.[0];
+}
+
+const FAMILY_MONSTERS = new Map<string, Monster[]>();
+const RANKSYNTH_CHAIN = new Map<string, Monster[]>();
+for (const m of MONSTERS) {
+  const family = FAMILY_MONSTERS.get(m.family);
+  if (family) family.push(m);
+  else FAMILY_MONSTERS.set(m.family, [m]);
+  if (m.breed?.rankSynth) {
+    const chain = RANKSYNTH_CHAIN.get(m.family);
+    if (chain) chain.push(m);
+    else RANKSYNTH_CHAIN.set(m.family, [m]);
+  }
+}
+const byRank = (a: Monster, b: Monster): number => rankValue(a) - rankValue(b);
+for (const list of FAMILY_MONSTERS.values()) list.sort(byRank);
+for (const list of RANKSYNTH_CHAIN.values()) list.sort(byRank);
+
+export function familyMonsters(family: string): Monster[] {
+  return FAMILY_MONSTERS.get(family) ?? [];
+}
+
+/** Next monster the family's rank ladder climbs to above the given rank value. */
+export function nextRankSynth(family: string, above: number): Monster | undefined {
+  return (RANKSYNTH_CHAIN.get(family) ?? []).find((m) => rankValue(m) > above);
+}
+
+/** Highest monster the family's rank ladder can produce. */
+export function topRankSynth(family: string): Monster | undefined {
+  const chain = RANKSYNTH_CHAIN.get(family) ?? [];
+  return chain[chain.length - 1];
+}
+
+export interface RankWindow {
+  /** Lowest / highest rank value the higher parent may hold. */
+  min: number;
+  max: number;
+  /** Every monster of the family whose rank value falls inside the band. */
+  monsters: Monster[];
+  /** Previous rank-synthesis step of the same family, when there is one. */
+  from?: Monster;
+}
+
+/** The rank-value band a same-family pair must sit in to climb to `m`. */
+export function rankParentWindow(m: Monster): RankWindow | null {
+  if (!m.breed?.rankSynth || m.family === '???') return null;
+  const n = rankValue(m);
+  const below = (RANKSYNTH_CHAIN.get(m.family) ?? []).filter((x) => rankValue(x) < n);
+  const from = below[below.length - 1];
+  const family = familyMonsters(m.family);
+  const floor = from ? rankValue(from) : family.length ? rankValue(family[0]) : n;
+  const monsters = family.filter((x) => rankValue(x) >= floor && rankValue(x) < n);
+  if (!monsters.length) return null;
+  return { min: rankValue(monsters[0]), max: rankValue(monsters[monsters.length - 1]), monsters, from };
+}
+
+export interface ParentExample {
+  a: Monster;
+  b: Monster;
+}
+
+/** Pairs that reach `m` through one parent's own ladder while crossing families. */
+export function crossLadderExamples(m: Monster, limit = 3): ParentExample[] {
+  const win = rankParentWindow(m);
+  if (!win) return [];
+  const others = FAMILIES.filter((f) => f !== m.family && f !== '???');
+  const out: ParentExample[] = [];
+  for (let i = 0; i < win.monsters.length && out.length < limit; i += 1) {
+    const high = win.monsters[win.monsters.length - 1 - i];
+    const family = others[i % others.length];
+    const other = familyMonsters(family)
+      .filter((x) => rankValue(x) <= rankValue(high))
+      .pop();
+    if (other) out.push({ a: high, b: other });
+  }
+  return out;
+}
+
+export interface ComboRoute {
+  child: string;
+  aFamily: string;
+  bFamily: string;
+}
+
+/** Family pairs whose lower parent can add `m` as the third candidate. */
+export function comboRoutes(m: Monster): ComboRoute[] {
+  return FAMILY_COMBOS.filter(([child]) => child === m.family).map(([child, a, b]) => ({
+    child,
+    aFamily: a,
+    bFamily: b,
+  }));
+}
+
+/** One concrete pair for a combo route: the lower parent inside the band. */
+export function comboExample(m: Monster, aFamily: string, bFamily: string): ParentExample | null {
+  const win = rankParentWindow(m);
+  if (!win) return null;
+  const a = familyMonsters(aFamily).filter(
+    (x) => rankValue(x) >= win.min && rankValue(x) <= win.max,
+  )[0];
+  if (!a) return null;
+  // familyMonsters() is already sorted by rank value.
+  const b = familyMonsters(bFamily).find((x) => rankValue(x) >= rankValue(a));
+  return b ? { a, b } : null;
+}
+
+export interface RecipeUse {
+  result: Monster;
+  recipe: BreedRecipe;
+}
+
+const USE_AS_INGREDIENT = new Map<string, RecipeUse[]>();
+const USE_AS_FAMILY = new Map<string, RecipeUse[]>();
+for (const m of MONSTERS) {
+  for (const recipe of m.breed?.recipes ?? []) {
+    const seen = new Set<string>();
+    for (const ing of recipe.ingredients) {
+      if (!ing.id || seen.has(ing.id)) continue;
+      seen.add(ing.id);
+      const list = USE_AS_INGREDIENT.get(ing.id) ?? [];
+      list.push({ result: m, recipe });
+      USE_AS_INGREDIENT.set(ing.id, list);
+    }
+    if (recipe.family) {
+      const list = USE_AS_FAMILY.get(recipe.family) ?? [];
+      list.push({ result: m, recipe });
+      USE_AS_FAMILY.set(recipe.family, list);
+    }
+  }
+}
+
+/** Printed recipes that name this monster as an ingredient. */
+export function recipesUsing(m: Monster): RecipeUse[] {
+  return USE_AS_INGREDIENT.get(m.id) ?? [];
+}
+
+/** Family recipes this monster can join as any member of its family. */
+export function familyRecipesUsing(m: Monster): RecipeUse[] {
+  return USE_AS_FAMILY.get(m.family) ?? [];
 }
 
 export function monsterCell(m: Monster): string {

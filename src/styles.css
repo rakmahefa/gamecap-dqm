@@ -1081,6 +1081,18 @@ select.field:focus {
   gap: 6px;
 }
 
+/* A parent pair shown side by side inside a chip list. */
+.pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pair .plus {
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .mini-mon {
   display: flex;
   align-items: center;

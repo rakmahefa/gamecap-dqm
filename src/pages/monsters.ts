@@ -30,10 +30,16 @@ import {
   sortMonsters,
   toast,
   toggleFavourite,
+  comboExample,
+  comboRoutes,
+  crossLadderExamples,
+  familyRecipesUsing,
+  rankParentWindow,
+  recipesUsing,
   traitDesc as traitDescEn,
   traitHref,
 } from '../lib';
-import type { Monster } from '../lib';
+import type { BreedRecipe, Monster, RecipeUse } from '../lib';
 import { traitEn } from '../i18n';
 import { skillEntryHtml } from './reference';
 
@@ -404,28 +410,159 @@ function skillPointBlock(m: Monster): string {
   </section>`;
 }
 
+/** Link that opens a printed two-monster recipe in the calculator. Four-monster
+ *  recipes need all four grandparents, which the two-parent calculator cannot show. */
+function recipeCalcLink(r: BreedRecipe, result: Monster): string {
+  if (r.size !== 2) return '';
+  const ids = [...new Set(r.ingredients.map((i) => i.id).filter((x): x is string => Boolean(x)))];
+  if (!ids.length) return '';
+  return `<a class="small" style="display:inline-block;margin-top:8px" href="${hashFor('breeding', { a: ids[0], b: ids[1], r: result.id })}">Open in the calculator →</a>`;
+}
+
+function recipeGroup(title: string, sub: string, recipes: BreedRecipe[], result: Monster): string {
+  if (!recipes.length) return '';
+  return `<h3 class="small muted" style="margin:14px 0 8px">${title} <span class="jp">${sub}</span></h3>
+    ${recipes
+      .map((r) => `<div class="card" style="margin-bottom:10px">${recipeHtml(r, result)}${recipeCalcLink(r, result)}</div>`)
+      .join('')}`;
+}
+
+/** Reverse rank synthesis: the rank-value band and the pairs that reach `m`. */
+function rankParentBlock(m: Monster): string {
+  const win = rankParentWindow(m);
+  if (!win) {
+    return m.breed?.rankSynth
+      ? `<div class="notice" style="margin-top:16px"><p>
+          <strong>Rank synthesis, bottom of the ladder.</strong> The source marks it as a rank-synthesis result, but it is
+          the first monster of its family, so no pair below its rank value can climb to it in this data.
+        </p></div>`
+      : '';
+  }
+  const shown = win.monsters.slice(0, 10).map(miniMon).join('');
+  const more =
+    win.monsters.length > 10
+      ? `<span class="small muted">+${win.monsters.length - 10} more in the family</span>`
+      : '';
+  const band =
+    win.min === win.max
+      ? `a rank value of <strong>${win.min}</strong>`
+      : `a rank value between <strong>${win.min}</strong> and <strong>${win.max}</strong>`;
+  const ladder = crossLadderExamples(m, 3)
+    .map(({ a, b }) => `<span class="pair">${miniMon(a)}<span class="plus">＋</span>${miniMon(b)}</span>`)
+    .join('');
+  const combos = comboRoutes(m)
+    .flatMap((route) => {
+      const ex = comboExample(m, route.aFamily, route.bFamily);
+      return ex ? [{ route, ex }] : [];
+    })
+    .map(
+      ({ route, ex }) => `<tr>
+        <td>${famBadge(route.aFamily)} <span class="muted small">×</span> ${famBadge(route.bFamily)}</td>
+        <td class="small">${miniMon(ex.a)} <span class="muted">＋</span> ${miniMon(ex.b)}</td>
+      </tr>`,
+    )
+    .join('');
+
+  return `<h3 class="small muted" style="margin:18px 0 8px">Possible parents <span class="jp">位階配合</span></h3>
+    <p class="small" style="margin:0 0 8px">
+      <strong>Same family.</strong> Two ${famBadge(m.family)} monsters reach it when the higher one has ${band}:
+    </p>
+    <div class="badge-list">${shown}${more}</div>
+    ${ladder ? `<p class="small" style="margin:12px 0 8px"><strong>Crossed families.</strong> The high parent can also pair with any monster of another family at or below its rank value, for example:</p><div class="badge-list">${ladder}</div>` : ''}
+    ${combos ? `<p class="small" style="margin:12px 0 8px"><strong>Family pairs.</strong> A parent from each of these families also adds it as the third candidate, for example:</p>
+      <div class="table-wrap"><table class="data" style="font-size:13px"><thead><tr><th>Parent families</th><th>Example pair</th></tr></thead><tbody>${combos}</tbody></table></div>` : ''}`;
+}
+
+/** Why a monster no recipe and no ladder reaches cannot be synthesised. The obtain
+ *  routes themselves are already on the page, so point at that card instead of
+ *  repeating them here. */
+function unsynthesisedBlock(m: Monster): string {
+  return `<div class="notice">
+    <p><strong>Not a synthesis result.</strong> The source prints no recipe for it${
+      m.family === '???'
+        ? ', and the ??? family cannot be reached by rank synthesis'
+        : ' and the rank ladder does not climb to it'
+    }. Its obtain routes are listed under “How to obtain” above.</p>
+  </div>`;
+}
+
+/** Compact chip for one recipe this monster can join. */
+function recipeUseChip(use: RecipeUse): string {
+  const r = use.recipe;
+  const kind = r.size === 4 ? 'four-monster' : r.family ? `any ${esc(r.family)}` : 'two-monster';
+  return `<a class="mini-mon" href="#/monster/${encodeURIComponent(use.result.id)}">
+    <img src="${iconSrc(use.result.icon)}" alt="" width="28" height="28" loading="lazy" />
+    <span>${esc(use.result.name)}</span>
+    <span class="small muted">· ${kind}</span>
+  </a>`;
+}
+
 function synthesisBlock(m: Monster): string {
   const b = m.breed;
   if (!b) return '';
-  const recipes = b.recipes;
-  return `<section class="card">
-    <div class="card-head"><h2>Synthesis</h2><span class="muted small">位階配合 · 特殊配合</span></div>
-    <dl class="dl">
-      <dt>Rank value</dt><dd>${b.rankNo} <span class="muted small">(位階No.)</span></dd>
-      <dt>Rank synthesis</dt><dd>${
-        b.rankSynth
-          ? 'Yes — produceable by the 位階 ladder'
-          : 'No — not a result of the 位階 ladder'
-      }</dd>
-      <dt>Special synthesis</dt><dd>${b.specialSynth ? 'Yes — a recipe produces it' : 'No'}</dd>
-    </dl>
+  const direct = b.recipes.filter((r) => r.size === 2 && !r.family);
+  const family = b.recipes.filter((r) => r.size === 2 && r.family);
+  const four = b.recipes.filter((r) => r.size === 4);
+  const uses = recipesUsing(m);
+  const familyUses = familyRecipesUsing(m);
+  const otherUses = [...uses, ...familyUses];
+  const badges = [
+    b.rankSynth ? '<span class="badge tag">Rank synthesis</span>' : '',
+    direct.length
+      ? `<span class="badge tag">${direct.length} direct recipe${direct.length === 1 ? '' : 's'}</span>`
+      : '',
+    family.length
+      ? `<span class="badge tag">${family.length} family recipe${family.length === 1 ? '' : 's'}</span>`
+      : '',
+    four.length ? `<span class="badge tag">${four.length} four-monster</span>` : '',
+    otherUses.length
+      ? `<span class="badge tag-gold">Ingredient in ${otherUses.length} recipe${otherUses.length === 1 ? '' : 's'}</span>`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const synthesised = b.rankSynth || b.recipes.length > 0;
+
+  return `<section class="card" id="synthesis">
+    <div class="card-head">
+      <h2>Synthesis</h2>
+      <span class="muted small">位階No. ${b.rankNo}</span>
+    </div>
+    ${badges ? `<div class="badge-list" style="margin-bottom:12px">${badges}</div>` : ''}
+
     ${
-      recipes.length
-        ? `<h3 class="small muted" style="margin:12px 0 8px">Recipes that produce it</h3>
-           ${recipes.map((r) => `<div class="card" style="margin-bottom:10px">${recipeHtml(r, m)}</div>`).join('')}`
-        : `<p class="small muted" style="margin:12px 0 0">The source page records no special recipe for this monster.${
-            b.rankSynth ? ' Use the rank ladder: a same-family pair above its rank value can produce it.' : ''
-          }</p>`
+      direct.length || family.length || four.length
+        ? `<h3 class="small muted" style="margin:14px 0 0">How to make it</h3>
+           ${recipeGroup('Direct recipe', '2体配合', direct, m)}
+           ${recipeGroup('Family recipe', '種族系統配合', family, m)}
+           ${recipeGroup('Four-monster recipe', '4体配合', four, m)}`
+        : ''
+    }
+
+    ${rankParentBlock(m)}
+
+    ${
+      otherUses.length
+        ? `<h3 class="small muted" style="margin:18px 0 8px">Used as a parent</h3>
+           <div class="badge-list">${otherUses.map(recipeUseChip).join('')}</div>
+           <p class="small muted" style="margin:6px 0 0">
+             Every recipe this monster appears in — as a named ingredient or as any member of its family.
+             Open a chip for the target’s full recipe.
+           </p>`
+        : ''
+    }
+
+    ${synthesised ? '' : unsynthesisedBlock(m)}
+
+    ${
+      rankParentWindow(m)
+        ? `<p class="small muted" style="margin:14px 0 0">
+      Rank values are the <span lang="ja">位階No.</span> printed on every page. At <strong>+25</strong> a rank D-or-lower
+      parent counts as C, <strong>+50</strong> pushes a B-or-lower parent to A and <strong>+★</strong> turns an S-or-lower
+      parent into SS, which changes its rank value — the bands above use the base values.
+    </p>`
+        : ''
     }
     <a class="btn" style="margin-top:12px" href="${hashFor('breeding', { a: m.id })}">Open in the synthesis calculator</a>
   </section>`;

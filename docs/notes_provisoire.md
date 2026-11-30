@@ -1,5 +1,31 @@
 # Notes provisoires — écarts de données (DQM2 Offline Compendium)
 
+## Synthèse sur les fiches monstres (30 novembre 2026)
+
+La section **Synthesis** de chaque fiche monstre (`#/monster/<id>`) a été refondue :
+
+- **Parents possibles** (P1) : inversion de l'échelle 位階. Pour les 398 monstres `rankSynth` qui ne sont pas
+  les premiers de leur famille, la fiche affiche la fenêtre de 位階 que doit atteindre le parent le plus haut,
+  les parents de la famille qui s'y trouvent, les paires inter-familles équivalentes et les combinaisons de
+  familles (`FAMILY_COMBOS`) qui l'ajoutent comme troisième candidat. Les 5 monstres en bas d'échelle
+  (Dragon Kid, Thornmole, Wax Murderer, Devipine, Ghost) affichent une mention explicite.
+- **Usage comme parent** (P2) : chaque fiche liste les recettes où le monstre apparaît (ingrédient nommé ou
+  membre quelconque de sa famille) — 532 monstres concernés comme ingrédients nommés.
+- **Recettes** (P3) : regroupées en recette directe (2体), recette de famille (種族系統配合) et recette à
+  quatre monstres (4体配合), avec un lien « Open in the calculator » qui pré-remplit les deux parents.
+- **Monstres non synthétisables** (P4) : les 193 fiches sans recette ni échelle affichent un verdict et les
+  routes réelles d'obtention (œuf, clé d'alchimie, renaissance, maître d'un autre monde).
+- **Données (P5)** : `specialSynth` est désormais dérivé de `recipes.length` au chargement ; les 8 fiches ???
+  (Spedio, Galheart, Grabzon, Dianog et leurs formes SS) qui portaient le drapeau sans recette ne se
+  contredisent plus. `monsters.json` n'a pas été modifié.
+- **Valeurs plus (P6)** : le rappel des seuils +25 / +50 / +★ figure dans le bloc ; les fenêtres restent
+  calculées sur les valeurs de base.
+- **Mise en page (revue du 30 novembre 2026)** : la valeur 位階 passe dans l'en-tête de la carte et le bloc
+  `<dl>` qui répétait les badges est supprimé ; les parents possibles, les paires inter-familles et les
+  recettes où le monstre apparaît sont des pastilles compactes au lieu de lignes pleine largeur ; les fiches
+  non synthétisables renvoient à la carte « How to obtain » au lieu de recopier les routes d'obtention ; le
+  lien calculateur n'est plus proposé pour les recettes à quatre monstres (il n'en montrait que deux parents).
+
 État au 26 novembre 2026, après l'ajout des fiches **capacités** (特技) et **traits** (特性), de leurs
 descriptions anglaises, puis des effets d'**objets** et d'**armes**.
 
