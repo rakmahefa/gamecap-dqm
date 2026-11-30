@@ -548,7 +548,9 @@ export function recipeHtml(r: BreedRecipe, result: Monster): string {
     <div class="recipe-parts">${parts.join('<span class="muted">＋</span>')}</div>
     <div class="recipe-arrow" aria-hidden="true">↓</div>
     <div class="recipe-result">${miniMon(result)}</div>
-    <div class="small muted">${r.size === 4 ? 'Four-monster recipe' : 'Two-monster recipe'}</div>
+    <div class="small muted">${
+      r.size === 4 ? 'Four-monster recipe' : r.family ? 'Family recipe' : 'Two-monster recipe'
+    }</div>
   </div>`;
 }
 
