@@ -1,5 +1,6 @@
 import './styles.css';
-import { FAMILIES, MONSTERS, RANKS, SKILLS, SIZES, countBy, esc, searchMonsters, iconSrc } from './lib';
+import { FAMILIES, MONSTERS, RANKS, SKILLS, SIZES, countBy, esc, hashFor, iconSrc } from './lib';
+import { KIND_LABEL, searchTop } from './search';
 import * as home from './pages/home';
 import * as monsters from './pages/monsters';
 import * as skills from './pages/skills';
@@ -9,6 +10,7 @@ import * as chart from './pages/chart';
 import * as tools from './pages/tools';
 import * as guides from './pages/guides';
 import * as about from './pages/about';
+import * as search from './pages/search';
 
 export interface Page {
   title: string;
@@ -146,13 +148,13 @@ function resolve({ segs, params }: Route): Page {
     case 'items':
       return reference.renderItems(params);
     case 'weapons':
-      return reference.renderWeapons();
+      return reference.renderWeapons(params);
     case 'abilities':
       return reference.renderAbilities(params);
     case 'ability':
       return reference.renderAbilityDetail(second ?? '');
     case 'keys':
-      return reference.renderAlchemyKeys();
+      return reference.renderAlchemyKeys(params);
     case 'key-rewards':
       return reference.renderKeyRewards();
     case 'guides':
@@ -173,6 +175,8 @@ function resolve({ segs, params }: Route): Page {
       return tools.renderFavourites();
     case 'about':
       return about.render();
+    case 'search':
+      return search.render(params);
     default:
       return {
         title: 'Not found',
@@ -226,19 +230,21 @@ function wireSearch(): void {
       results.innerHTML = '';
       return;
     }
-    const found = searchMonsters(term, 8);
+    const found = searchTop(term, 8);
+    const all = hashFor('search', { q: term.trim() });
     results.hidden = false;
     results.innerHTML = found.length
-      ? found
-          .map(
-            (m) => `<a href="#/monster/${encodeURIComponent(m.id)}">
-              <img src="${iconSrc(m.icon)}" alt="" width="26" height="26" />
-              <span>${esc(m.name)}</span>
-              <span class="badge rank rank-${esc(m.rank)}" style="margin-left:auto">${esc(m.rank)}</span>
+      ? [
+          ...found.map(
+            (hit) => `<a href="${hit.href}">
+              ${hit.icon ? `<img src="${iconSrc(hit.icon)}" alt="" width="26" height="26" />` : ''}
+              <span class="sr-title">${esc(hit.title)}</span>
+              ${hit.kind === 'monster' ? '' : `<span class="sr-kind muted small">${esc(KIND_LABEL[hit.kind])}</span>`}
             </a>`,
-          )
-          .join('')
-      : `<div class="empty">No monster matches “${esc(term)}”.</div>`;
+          ),
+          `<a class="search-all" href="${all}"><span>See all results for “${esc(term.trim())}”</span></a>`,
+        ].join('')
+      : `<div class="empty">No record matches “${esc(term)}”.<br /><a href="${all}">Search the full compendium</a></div>`;
   };
 
   input.addEventListener('input', paint);

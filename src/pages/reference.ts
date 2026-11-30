@@ -627,7 +627,17 @@ function traitHolderSection(title: string, source: string, list: { jp: string }[
 export function renderItems(params: URLSearchParams): Page {
   const cat = params.get('cat') ?? '';
   const kind = params.get('kind') ?? '';
-  const list = ITEMS.filter((i) => (!cat || i.category === cat) && (!kind || i.kind === kind));
+  const q = (params.get('q') ?? '').trim();
+  const needle = q.toLowerCase();
+  const matches = (i: ItemEntry): boolean =>
+    !needle ||
+    itemEn(i.jp).toLowerCase().includes(needle) ||
+    i.jp.includes(q) ||
+    i.effect.toLowerCase().includes(needle) ||
+    (itemDesc(i.effect) ?? '').toLowerCase().includes(needle);
+  const list = ITEMS.filter(
+    (i) => (!cat || i.category === cat) && (!kind || i.kind === kind) && matches(i),
+  );
   const categories = [...new Set(ITEMS.map((i) => i.category))];
 
   return {
@@ -667,7 +677,8 @@ export function renderItems(params: URLSearchParams): Page {
           </div>
         </div>
       </section>
-      <div class="result-count"><span>${list.length} entr${list.length === 1 ? 'y' : 'ies'}</span><span>Prices where the reference records them</span></div>
+      ${q ? `<div class="notice info"><p>Showing the ${list.length} entr${list.length === 1 ? 'y' : 'ies'} matching “${esc(q)}”. <a href="#/items">Clear the search</a>.</p></div>` : ''}
+      <div class="result-count"><span>${list.length} entr${list.length === 1 ? 'y' : 'ies'}${q ? ` matching “${esc(q)}”` : ''}</span><span>Prices where the reference records them</span></div>
       <div class="table-wrap">
         <table class="data">
           <thead><tr><th>Item</th><th>Section</th><th>Effect</th><th>Where</th><th class="num">Buy</th><th class="num">Sell</th></tr></thead>
@@ -699,8 +710,20 @@ function itemRow(i: ItemEntry): string {
 
 /* ----------------------------------------------------------------- weapons */
 
-export function renderWeapons(): Page {
-  const types = [...new Set(WEAPONS.map((w) => w.type))];
+export function renderWeapons(params: URLSearchParams): Page {
+  const q = (params.get('q') ?? '').trim();
+  const needle = q.toLowerCase();
+  const list = WEAPONS.filter(
+    (w) =>
+      !needle ||
+      weaponEn(w.name).toLowerCase().includes(needle) ||
+      w.name.includes(q) ||
+      w.effect.toLowerCase().includes(needle) ||
+      (weaponDesc(w.effect) ?? '').toLowerCase().includes(needle) ||
+      (w.shops ?? []).join(' ').includes(q) ||
+      (w.drops ?? []).join(' ').includes(q),
+  );
+  const types = [...new Set(list.map((w) => w.type))];
 
   return {
     title: 'Weapons & forging',
@@ -719,6 +742,8 @@ export function renderWeapons(): Page {
         </div>
       </div>
 
+      ${q ? `<div class="notice info"><p>Showing the ${list.length} weapon${list.length === 1 ? '' : 's'} matching “${esc(q)}”. <a href="#/weapons">Clear the search</a>.</p></div>` : ''}
+
       <div class="notice info">
         <p>
           <strong>Forging.</strong> Bring a weapon and a material to the smithy: one material adds one effect — an
@@ -736,13 +761,14 @@ export function renderWeapons(): Page {
               <div class="table-wrap">
                 <table class="data" style="font-size:13px">
                   <thead><tr><th>Weapon</th><th class="num">ATK</th><th class="num">Buy</th><th>Effect</th></tr></thead>
-                  <tbody>${WEAPONS.filter((w) => w.type === type).map((w) => weaponRow(w)).join('')}</tbody>
+                  <tbody>${list.filter((w) => w.type === type).map((w) => weaponRow(w)).join('')}</tbody>
                 </table>
               </div>
             </section>`,
           )
           .join('')}
       </div>
+      ${list.length ? '' : `<div class="empty">No weapon matches “${esc(q)}”. <a href="#/weapons">Show all weapons</a>.</div>`}
 
       <section class="card">
         <div class="card-head"><h2>Weapon availability</h2><span class="muted small">Sold at · dropped by</span></div>
@@ -750,7 +776,8 @@ export function renderWeapons(): Page {
           <table class="data" style="font-size:13px">
             <thead><tr><th>Weapon</th><th>Sold at</th><th>Dropped by</th></tr></thead>
             <tbody>
-              ${WEAPONS.filter((w) => (w.shops?.length ?? 0) || (w.drops?.length ?? 0))
+              ${list
+                .filter((w) => (w.shops?.length ?? 0) || (w.drops?.length ?? 0))
                 .map(
                   (w) => `<tr>
                     <td>${esc(weaponEn(w.name))}<div class="jp">${esc(w.name)}</div></td>
@@ -831,7 +858,8 @@ function keySection(half: 'prefix' | 'suffix'): string {
   </section>`;
 }
 
-export function renderAlchemyKeys(): Page {
+export function renderAlchemyKeys(params: URLSearchParams): Page {
+  const q = (params.get('q') ?? '').trim();
   const prefixes = KEY_NAMES.filter((k) => k.half === 'prefix');
   const suffixes = KEY_NAMES.filter((k) => k.half === 'suffix');
   const priced = KEY_NAMES.filter((k) => k.price !== undefined);
@@ -875,13 +903,19 @@ export function renderAlchemyKeys(): Page {
       const input = document.getElementById('kSearch') as HTMLInputElement | null;
       if (!input) return;
       const rows = Array.from(document.querySelectorAll<HTMLTableRowElement>('[data-key-row]'));
-      input.addEventListener('input', () => {
-        const q = input.value.trim().toLowerCase();
+      const apply = (): void => {
+        const term = input.value.trim().toLowerCase();
         for (const row of rows) {
-          const hit = !q || (row.dataset.search ?? '').includes(q);
+          const hit = !term || (row.dataset.search ?? '').includes(term);
           row.hidden = !hit;
         }
-      });
+      };
+      input.addEventListener('input', apply);
+      // A hit from the global search arrives as `?q=…`: prefill and narrow the tables.
+      if (q) {
+        input.value = q;
+        apply();
+      }
     },
   };
 }
