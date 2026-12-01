@@ -8,6 +8,7 @@ import {
   esc,
   famBadge,
   hashFor,
+  iconSrc,
   miniMon,
   rankBadge,
   recipeHtml,
@@ -16,6 +17,7 @@ import {
   fourMonsterRecipeFor,
   FAMILY_COMBOS as COMBOS,
   nextRankSynth as nextInFamily,
+  rankParentWindow,
   rankValue as rankNo,
   resultFamilyFor as resultFor,
   topRankSynth as topInFamily,
@@ -235,6 +237,137 @@ function familyRef(name: string | null): ParentRef | undefined {
   return family ? { family } : undefined;
 }
 
+/* ------------------------------------------------------------ comboboxes */
+
+/** One row of a parent combobox: a named monster, or the “Any <family>” wildcard a
+ *  family recipe accepts. */
+interface ComboItem {
+  value: string;
+  label: string;
+  m?: Monster;
+  family?: string;
+}
+
+const COMBO_ITEMS: ComboItem[] = [
+  ...[...MONSTERS]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((m) => ({ value: m.name, label: m.name, m })),
+  ...FAMILIES.map((family) => ({ value: `Any ${family}`, label: `Any ${family}`, family })),
+];
+
+/** Up to 40 options, filtered on the English and Japanese names (and the “Any X”
+ *  wildcards). An empty box lists the A–Z head of the dex so the list is never blank. */
+function comboMatches(raw: string, limit = 40): ComboItem[] {
+  const q = raw.trim().toLowerCase();
+  if (!q) return COMBO_ITEMS.slice(0, 30);
+  const out: ComboItem[] = [];
+  for (const item of COMBO_ITEMS) {
+    const hay = item.m ? `${item.m.name}\n${item.m.jp}`.toLowerCase() : item.label.toLowerCase();
+    if (hay.includes(q)) out.push(item);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function comboItemHtml(item: ComboItem): string {
+  const meta = item.m
+    ? `${rankBadge(item.m.rank)} <span class="small muted">${rankNo(item.m)}</span>`
+    : famBadge(item.family ?? '');
+  const label = item.m
+    ? `<span class="combo-name">${esc(item.m.name)}</span><span class="jp">${esc(item.m.jp)}</span>`
+    : `<span class="combo-name">Any ${esc(item.family ?? '')}</span><span class="jp">family parent</span>`;
+  return `<button type="button" class="combo-item" role="option" data-value="${esc(item.value)}">
+    ${item.m ? `<img src="${iconSrc(item.m.icon)}" alt="" width="26" height="26" loading="lazy" />` : '<span class="combo-dot" aria-hidden="true">?</span>'}
+    ${label}
+    <span class="combo-meta">${meta}</span>
+  </button>`;
+}
+
+/** A text field with a live, keyboard-driven suggestion list underneath. */
+function comboInput(id: string, value: string, placeholder: string): string {
+  return `<div class="combo">
+    <input class="field" id="${id}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="${id}List" placeholder="${esc(placeholder)}" value="${esc(value)}" />
+    <div class="combo-list" id="${id}List" role="listbox" hidden></div>
+  </div>`;
+}
+
+/** Turns a comboInput into a working combobox: live filtering, family wildcards,
+ *  arrow keys, Enter to pick, Escape to close and click to choose. The chosen value
+ *  lands in the field and fires a normal `change`, so the page's own listeners run. */
+function attachCombo(input: HTMLInputElement): void {
+  const list = document.getElementById(`${input.id}List`);
+  if (!list) return;
+  let active = -1;
+
+  const close = (): void => {
+    list.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    active = -1;
+  };
+
+  const options = (): HTMLElement[] => Array.from(list.querySelectorAll<HTMLElement>('.combo-item'));
+
+  const choose = (value: string): void => {
+    input.value = value;
+    close();
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  const open = (): void => {
+    const items = comboMatches(input.value);
+    list.innerHTML = items.length
+      ? items.map(comboItemHtml).join('')
+      : '<p class="small muted" style="margin:6px 8px">No monster matches that name.</p>';
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    active = -1;
+  };
+
+  input.addEventListener('focus', open);
+  input.addEventListener('input', open);
+  input.addEventListener('keydown', (ev) => {
+    const rows = options();
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      if (list.hidden) {
+        open();
+        return;
+      }
+      if (!rows.length) return;
+      ev.preventDefault();
+      active = (active + (ev.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
+      rows.forEach((row, i) => row.classList.toggle('active', i === active));
+      rows[active]?.scrollIntoView({ block: 'nearest' });
+    } else if (ev.key === 'Enter' && !list.hidden && active >= 0) {
+      ev.preventDefault();
+      choose(rows[active]?.dataset.value ?? input.value);
+    } else if (ev.key === 'Escape') {
+      close();
+    }
+  });
+  // mousedown would blur the input before the click lands; keep the list open.
+  list.addEventListener('mousedown', (ev) => ev.preventDefault());
+  list.addEventListener('click', (ev) => {
+    const row = (ev.target as HTMLElement).closest<HTMLElement>('.combo-item');
+    if (row) choose(row.dataset.value ?? '');
+  });
+  input.addEventListener('blur', () => window.setTimeout(close, 120));
+}
+
+function parentField(
+  id: string,
+  label: string,
+  value: string,
+  placeholder: string,
+  plusId: string,
+  plusKey: string,
+): string {
+  return `<div class="combo-field">
+    <label class="small muted" for="${id}">${label}</label>
+    ${comboInput(id, value, placeholder)}
+    <select class="field" id="${plusId}" aria-label="${esc(label)} plus value">${plusOptions(plusKey)}</select>
+  </div>`;
+}
+
 function parentCard(p: ParentRef, plus = 0): string {
   if (!p.m) {
     return `<div class="card" style="margin:0;padding:12px 14px">
@@ -364,9 +497,10 @@ function fourResultHtml(mons: (Monster | undefined)[]): string {
 function fourInputs(mons: (Monster | undefined)[]): string {
   return ['First grandparent', 'Second grandparent', 'Third grandparent', 'Fourth grandparent']
     .map(
-      (label, i) => `<label class="small muted" style="display:grid;gap:4px">${label}
-        <input class="field" id="four${'ABCD'[i]}" list="monsterNames" autocomplete="off" placeholder="Name or Japanese name…" value="${esc(mons[i]?.name ?? '')}" />
-      </label>`,
+      (label, i) => `<div class="combo-field">
+        <label class="small muted" for="four${'ABCD'[i]}">${label}</label>
+        ${comboInput(`four${'ABCD'[i]}`, mons[i]?.name ?? '', 'Name or Japanese name…')}
+      </div>`,
     )
     .join('');
 }
@@ -377,21 +511,34 @@ function plusOptions(selected: string): string {
   ).join('');
 }
 
-function recipePicker(): string {
-  const list = MONSTERS.filter((m) => (m.breed?.recipes.length ?? 0) > 0).sort(
-    (a, b) => rankNo(a) - rankNo(b) || a.name.localeCompare(b.name),
-  );
-  return `<label class="small muted" style="display:grid;gap:4px;max-width:420px">
-      Monster to make
-      <select class="field" id="recipePick">
+function childPicker(): string {
+  const list = MONSTERS.filter(
+    (m) => (m.breed?.recipes.length ?? 0) > 0 || rankParentWindow(m) !== null,
+  ).sort((a, b) => rankNo(a) - rankNo(b) || a.name.localeCompare(b.name));
+  return `<div class="grid cols-2" style="align-items:end">
+    <label class="small muted" style="display:grid;gap:4px">
+      Filter the child list
+      <input class="field" id="childFilter" autocomplete="off" placeholder="Name or Japanese name…" />
+    </label>
+    <label class="small muted" style="display:grid;gap:4px">
+      Child specimen to make
+      <select class="field" id="childPick">
         ${list
           .map(
             (m) =>
-              `<option value="${esc(m.id)}">${esc(m.name)} — ${esc(m.rank)}${m.breed?.rankSynth ? ' · also rank synthesis' : ''}</option>`,
+              `<option value="${esc(m.id)}">${esc(m.name)} — ${esc(m.rank)}${
+                m.breed?.recipes.length ? ' · printed recipe' : ''
+              }${rankParentWindow(m) ? ' · rank synthesis' : ''}</option>`,
           )
           .join('')}
       </select>
-    </label>`;
+    </label>
+  </div>
+  <p class="small muted" style="margin:8px 0 0">
+    Pick a child and the calculator fills the parents it can derive from the data: the printed two-monster recipe,
+    the family recipe (with its “Any &lt;family&gt;” parent), the four grandparents of a 4体配合, or a rank-synthesis
+    pair whose higher parent sits in the child’s rank-value window.
+  </p>`;
 }
 
 function isRebirth(m: Monster): boolean {
@@ -464,18 +611,9 @@ export function render(params: URLSearchParams): Page {
 
       <section class="card">
         <div class="card-head"><h2>Two-monster calculator</h2><span class="muted small">位階配合 · 特殊配合</span></div>
-        <datalist id="monsterNames">
-          ${MONSTERS.map((m) => `<option value="${esc(m.name)}"></option>`).join('')}
-        </datalist>
         <div class="grid cols-2">
-          <label class="small muted" style="display:grid;gap:4px">First parent
-            <input class="field" id="parentA" list="monsterNames" autocomplete="off" placeholder="Name or Japanese name…" value="${esc(a?.m?.name ?? '')}" />
-            <select class="field" id="plusA" aria-label="First parent plus value">${plusOptions(plusAKey)}</select>
-          </label>
-          <label class="small muted" style="display:grid;gap:4px">Second parent
-            <input class="field" id="parentB" list="monsterNames" autocomplete="off" placeholder="Name, or “Any Dragon”…" value="${esc(b?.m?.name ?? (b?.family ? `Any ${b.family}` : ''))}" />
-            <select class="field" id="plusB" aria-label="Second parent plus value">${plusOptions(plusBKey)}</select>
-          </label>
+          ${parentField('parentA', 'First parent', a?.m?.name ?? '', 'Name or Japanese name…', 'plusA', plusAKey)}
+          ${parentField('parentB', 'Second parent', b?.m?.name ?? (b?.family ? `Any ${b.family}` : ''), 'Name, or “Any Dragon”…', 'plusB', plusBKey)}
         </div>
         <div id="breedParents" class="grid cols-2" style="margin-top:12px">
           ${a ? parentCard(a, plusValueOf(plusAKey)) : ''}${b ? parentCard(b, plusValueOf(plusBKey)) : ''}
@@ -491,8 +629,10 @@ export function render(params: URLSearchParams): Page {
           body size. The ladder windows themselves still use the base rank values.
         </p>
         <p class="small muted" style="margin:8px 0 0">
-          A family recipe (種族系統配合) opens here with the second parent already set to
-          <em>Any &lt;family&gt;</em>, which stands for any monster of that family.
+          Each parent field is a combobox: type to filter the 908 monsters on their English or Japanese name, then
+          use the arrow keys and Enter (or click) to pick one. A family recipe (種族系統配合) opens here with the
+          second parent already set to <em>Any &lt;family&gt;</em>, which stands for any monster of that family.
+          Picking a child under <a href="#child-picker">Make a chosen child</a> fills both parents for you.
         </p>
       </section>
 
@@ -507,14 +647,14 @@ export function render(params: URLSearchParams): Page {
         </p>
       </section>
 
-      <section class="card">
-        <div class="card-head"><h2>Special &amp; four-monster recipes</h2><span class="muted small">特殊配合 · 4体配合</span></div>
-        ${recipePicker()}
-        <div id="recipeOut" style="margin-top:12px">${initialRecipe}</div>
+      <section class="card" id="child-picker">
+        <div class="card-head"><h2>Make a chosen child</h2><span class="muted small">特殊配合 · 4体配合 · 位階配合</span></div>
+        ${childPicker()}
+        <div id="childOut" style="margin-top:12px">${initialRecipe}</div>
         <p class="small muted" style="margin:12px 0 0">
-          Every recipe below is printed on the page of the monster it creates. A family chip means any monster of
+          Every recipe shown is printed on the page of the monster it creates. A family chip means any monster of
           that family works as the other parent (種族系統配合). Four-monster recipes need all four grandparents,
-          not just the two parents.
+          not just the two parents. Choosing a child writes its route straight into the calculators above.
         </p>
       </section>
 
@@ -591,6 +731,7 @@ export function render(params: URLSearchParams): Page {
       const fourEls = ['fourA', 'fourB', 'fourC', 'fourD'].map(
         (id) => document.getElementById(id) as HTMLInputElement | null,
       );
+      for (const el of [inputA, inputB, ...fourEls]) if (el) attachCombo(el);
       const fourOut = document.getElementById('fourResult');
       const readFour = (): (Monster | undefined)[] => fourEls.map((el) => resolveMonster(el?.value ?? ''));
       const fourIds = (): string[] => {
@@ -652,17 +793,86 @@ export function render(params: URLSearchParams): Page {
         if (ev.key === 'Enter') paint();
       });
 
-      const pick = document.getElementById('recipePick') as HTMLSelectElement | null;
-      const recipeOut = document.getElementById('recipeOut');
-      if (pick && recipeOut) {
+      const pick = document.getElementById('childPick') as HTMLSelectElement | null;
+      const childOut = document.getElementById('childOut');
+      const childFilter = document.getElementById('childFilter') as HTMLInputElement | null;
+      if (pick && childOut) {
         if (picked) pick.value = picked.id;
+        const childOptions = Array.from(pick.options).map((o) => ({
+          value: o.value,
+          text: o.textContent ?? '',
+        }));
+        childFilter?.addEventListener('input', () => {
+          const q = childFilter.value.trim().toLowerCase();
+          const keep = pick.value;
+          pick.innerHTML = childOptions
+            .filter((o) => !q || o.text.toLowerCase().includes(q))
+            .map((o) => `<option value="${esc(o.value)}">${esc(o.text)}</option>`)
+            .join('');
+          pick.value = childOptions.some((o) => o.value === keep) ? keep : '';
+        });
+
+        /** Fills the calculator from the first route the data gives for a child: a
+         *  printed recipe, or the rank-value window of a same-family pair. Returns the
+         *  line printed under the recipes so the source of the fill is never implied. */
+        const fillParents = (m: Monster): string => {
+          // Only one route is written per choice, so drop whatever the other calculator
+          // still holds from a previous child.
+          fourEls.forEach((el) => {
+            if (el) el.value = '';
+          });
+          const r = m.breed?.recipes?.[0];
+          if (r?.size === 4) {
+            const ids = r.ingredients.map((i) => i.id).filter((x): x is string => Boolean(x));
+            fourEls.forEach((el, i) => {
+              if (el) el.value = ids[i] ?? '';
+            });
+            inputA.value = '';
+            inputB.value = '';
+            return 'Filled the four grandparents from the printed 4体配合 recipe.';
+          }
+          if (r?.size === 2) {
+            const ids = [...new Set(r.ingredients.map((i) => i.id).filter((x): x is string => Boolean(x)))];
+            const first = MONSTERS.find((x) => x.id === ids[0]);
+            inputA.value = first?.name ?? '';
+            if (r.family) {
+              inputB.value = `Any ${r.family}`;
+            } else {
+              inputB.value = MONSTERS.find((x) => x.id === ids[1])?.name ?? '';
+            }
+            return `Filled the parents from the printed ${r.family ? 'family' : 'two-monster'} recipe.`;
+          }
+          const win = rankParentWindow(m);
+          if (win) {
+            const hi = win.monsters[win.monsters.length - 1];
+            const other =
+              win.monsters.filter((x) => x.id !== hi.id).pop() ??
+              MONSTERS.filter((x) => x.family === hi.family && x.id !== hi.id && rankNo(x) <= rankNo(hi)).pop() ??
+              MONSTERS.filter((x) => x.family !== hi.family && x.family !== '???' && rankNo(x) <= rankNo(hi)).pop();
+            inputA.value = hi.name;
+            inputB.value = other?.name ?? '';
+            const band =
+              win.min === win.max
+                ? `a rank value of ${win.min}`
+                : `a rank value between ${win.min} and ${win.max}`;
+            return `No printed recipe: filled a rank-synthesis pair whose higher parent has ${band}.`;
+          }
+          return 'No printed recipe and no rank-value window are recorded for this monster.';
+        };
+
         pick.addEventListener('change', () => {
           const m = resolveMonster(pick.value);
-          recipeOut.innerHTML = m
-            ? (m.breed?.recipes.map((r) => `<div class="card" style="margin-bottom:10px">${recipeHtml(r, m)}</div>`).join('') ??
-              '')
-            : '';
-          history.replaceState(null, '', urlNow(m?.id));
+          if (!m) {
+            childOut.innerHTML = '';
+            return;
+          }
+          const note = fillParents(m);
+          childOut.innerHTML = `${(m.breed?.recipes ?? [])
+            .map((r) => `<div class="card" style="margin-bottom:10px">${recipeHtml(r, m)}</div>`)
+            .join('')}<p class="small muted" style="margin:0">${esc(note)}</p>`;
+          paint();
+          paintFour();
+          history.replaceState(null, '', urlNow(m.id));
         });
       }
     },
