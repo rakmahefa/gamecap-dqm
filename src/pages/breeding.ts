@@ -256,11 +256,12 @@ const COMBO_ITEMS: ComboItem[] = [
 ];
 
 /** Up to 40 options matching the English or Japanese name (and the “Any X”
- *  wildcards). An empty box lists the A–Z head of the dex so the list is never blank. */
-function comboMatches(raw: string): ComboItem[] {
+ *  wildcards). An empty box lists the head of the list so it is never blank. `items`
+ *  narrows the source, as the child picker does with the producible monsters. */
+function comboMatches(raw: string, items: ComboItem[] = COMBO_ITEMS): ComboItem[] {
   const q = raw.trim().toLowerCase();
-  if (!q) return COMBO_ITEMS.slice(0, 30);
-  return COMBO_ITEMS.filter((item) => item.hay.includes(q)).slice(0, 40);
+  if (!q) return items.slice(0, 30);
+  return items.filter((item) => item.hay.includes(q)).slice(0, 40);
 }
 
 function comboItemHtml(item: ComboItem): string {
@@ -289,7 +290,10 @@ function comboInput(id: string, value: string, placeholder: string): string {
 /** Turns a comboInput into a working combobox: live filtering, family wildcards,
  *  arrow keys, Enter to pick, Escape to close and click to choose. The chosen value
  *  lands in the field and fires a normal `change`, so the page's own listeners run. */
-function attachCombo(input: HTMLInputElement): void {
+function attachCombo(
+  input: HTMLInputElement,
+  matches: (raw: string) => ComboItem[] = comboMatches,
+): void {
   const list = document.getElementById(`${input.id}List`);
   if (!list) return;
   let active = -1;
@@ -307,7 +311,7 @@ function attachCombo(input: HTMLInputElement): void {
   };
 
   const open = (): void => {
-    const items = comboMatches(input.value);
+    const items = matches(input.value);
     list.innerHTML = items.length
       ? items.map(comboItemHtml).join('')
       : '<p class="small muted" style="margin:6px 8px">No monster matches that name.</p>';
@@ -504,48 +508,196 @@ function plusOptions(selected: string): string {
   ).join('');
 }
 
-function childLabel(m: Monster): string {
-  const kind = m.breed?.recipes.length ? ' · printed recipe' : '';
-  const window = rankParentWindow(m) ? ' · rank synthesis' : '';
-  return `${m.name} — ${m.rank}${kind}${window}`;
-}
-
 const CHILD_LIST = MONSTERS.filter(
   (m) => (m.breed?.recipes.length ?? 0) > 0 || rankParentWindow(m),
 ).sort((a, b) => rankNo(a) - rankNo(b) || a.name.localeCompare(b.name));
 
-function childOptionList(list: Monster[]): string {
-  return list.map((m) => `<option value="${esc(m.id)}">${esc(childLabel(m))}</option>`).join('');
+const CHILD_ITEMS: ComboItem[] = CHILD_LIST.map((m) => ({
+  value: m.name,
+  hay: `${m.name}\n${m.jp}`.toLowerCase(),
+  m,
+}));
+
+/* ------------------------------------------------------------ synthesis tree */
+
+/** One way to make a monster: the monsters at the altar (four for a 4体配合) and a
+ *  line saying where the route comes from. */
+interface Route {
+  parents: ParentRef[];
+  note: string;
+  /** True for a printed recipe; false for the derived rank-synthesis pair. */
+  printed: boolean;
 }
 
-function childPicker(): string {
-  return `<div class="grid cols-2" style="align-items:end">
-    <label class="small muted" style="display:grid;gap:4px">
-      Filter the child list
-      <input class="field" id="childFilter" autocomplete="off" placeholder="Name or Japanese name…" />
-    </label>
-    <label class="small muted" style="display:grid;gap:4px">
-      Child specimen to make
-      <select class="field" id="childPick">
-        ${childOptionList(CHILD_LIST)}
-      </select>
-    </label>
+type RankWindow = NonNullable<ReturnType<typeof rankParentWindow>>;
+
+/** A lower-rank monster to pair with the window’s highest parent. It never returns
+ *  the highest parent itself, which would repeat it and make the pair useless. */
+function rankHelper(win: RankWindow, hi: Monster): Monster | undefined {
+  return (
+    win.monsters.find((x) => x !== hi) ??
+    MONSTERS.filter((x) => x.family === hi.family && x !== hi && rankNo(x) < rankNo(hi)).pop() ??
+    MONSTERS.filter((x) => x.family !== '???' && rankNo(x) < rankNo(hi)).pop()
+  );
+}
+
+/** Every route the data records for `m`: its printed recipes first, then — only
+ *  where asked — the rank-synthesis pair derived from its 位階 window. */
+function routesFor(m: Monster, withRank: boolean): Route[] {
+  const routes: Route[] = [];
+  for (const r of m.breed?.recipes ?? []) {
+    const mon = (id?: string): ParentRef | undefined => {
+      const hit = id ? MONSTER_BY_ID.get(id) : undefined;
+      return hit ? { m: hit } : undefined;
+    };
+    if (r.size === 4) {
+      const parents = r.ingredients.slice(0, 4).map((i) => mon(i.id));
+      if (parents.every(Boolean)) {
+        routes.push({
+          parents: parents as ParentRef[],
+          note: 'Printed four-monster recipe (4体配合) — all four grandparents are needed.',
+          printed: true,
+        });
+      }
+      continue;
+    }
+    const first = mon(r.ingredients[0]?.id);
+    const second = r.family ? { family: r.family } : mon(r.ingredients[1]?.id);
+    if (!first || !second) continue;
+    routes.push({
+      parents: [first, second],
+      note: r.family
+        ? `Printed family recipe (種族系統配合) — any ${r.family} monster fills the second slot.`
+        : 'Printed two-monster recipe.',
+      printed: true,
+    });
+  }
+  const win = withRank ? rankParentWindow(m) : null;
+  if (win) {
+    const hi = win.monsters[win.monsters.length - 1];
+    const other = rankHelper(win, hi);
+    if (other) {
+      const band = win.min === win.max ? `位階 ${win.min}` : `位階 ${win.min}–${win.max}`;
+      routes.push({
+        parents: [{ m: hi }, { m: other }],
+        note: `Rank synthesis (位階配合) — the higher parent sits in ${band}; the pair adds ${m.name} as a candidate.`,
+        printed: false,
+      });
+    }
+  }
+  return routes;
+}
+
+/** Generations drawn below the child, and the node budget that keeps a four-parent
+ *  chain from exploding on screen. */
+const TREE_DEPTH = 3;
+const TREE_NODES = 60;
+
+/** Groups repeated altar slots (`Ghost ×4`) so the tree draws one node with a count. */
+function groupRefs(refs: ParentRef[]): { ref: ParentRef; n: number }[] {
+  const groups: { ref: ParentRef; n: number }[] = [];
+  for (const ref of refs) {
+    const key = ref.m ? `m:${ref.m.id}` : `f:${ref.family}`;
+    const hit = groups.find((g) => (g.ref.m ? `m:${g.ref.m.id}` : `f:${g.ref.family}`) === key);
+    if (hit) hit.n += 1;
+    else groups.push({ ref, n: 1 });
+  }
+  return groups;
+}
+
+/** A parent shown without its own recipe, used for the derived rank-synthesis pair. */
+function leafNode(p: ParentRef, count = 1): string {
+  if (!p.m) {
+    const family = p.family ?? '';
+    return `<div class="tree-node">
+      <div class="tree-head"><strong>Any ${esc(family)}</strong>${famBadge(family)}</div>
+    </div>`;
+  }
+  const tag = count > 1 ? `<span class="badge tag">×${count}</span>` : '';
+  return `<div class="tree-node">
+    <div class="tree-head">${miniMon(p.m)}${famBadge(p.m.family)}${tag}</div>
+  </div>`;
+}
+
+function treeNode(
+  p: ParentRef,
+  path: Set<string>,
+  depth: number,
+  budget: { n: number },
+  count = 1,
+): string {
+  if (!p.m) {
+    const family = p.family ?? '';
+    return `<div class="tree-node">
+      <div class="tree-head"><strong>Any ${esc(family)}</strong>${famBadge(family)}</div>
+      <p class="small muted tree-note">Any monster of this family fills this slot.</p>
+    </div>`;
+  }
+  const m = p.m;
+  budget.n += 1;
+  const looped = path.has(m.id);
+  // Rank synthesis is a rule, not a recipe: it shows one example pair for the chosen
+  // child and the printed recipe of each parent. Expanding the 位階 window at every
+  // level repeats the same ladders until the real recipes are lost.
+  const routes = routesFor(m, depth === 0);
+  const expand = !looped && routes.length > 0 && depth < TREE_DEPTH && budget.n <= TREE_NODES;
+  const tag = count > 1 ? `<span class="badge tag">×${count}</span>` : '';
+  let body: string;
+  if (expand) {
+    const next = new Set(path).add(m.id);
+    body = `<div class="tree-routes">${routes
+      .map((route) => {
+        const kids = groupRefs(route.parents)
+          .map((g) =>
+            route.printed ? treeNode(g.ref, next, depth + 1, budget, g.n) : leafNode(g.ref, g.n),
+          )
+          .join('');
+        return `<div class="tree-route">
+          <p class="small muted tree-note">${esc(route.note)}</p>
+          <div class="tree-kids">${kids}</div>
+        </div>`;
+      })
+      .join('')}</div>`;
+  } else if (looped) {
+    body = `<p class="small muted tree-note">Already shown above — the recipe chain loops here.</p>`;
+  } else if (routes.some((r) => r.printed)) {
+    const why = budget.n > TREE_NODES ? 'The tree stops at its size limit' : 'Deeper recipes';
+    body = `<p class="small muted tree-note">${why} — open <a href="#/monster/${encodeURIComponent(m.id)}">its page</a> for the rest.</p>`;
+  } else {
+    body = `<p class="small muted tree-note">${
+      rankParentWindow(m)
+        ? 'No printed recipe is recorded — rank synthesis can still reach it.'
+        : 'No printed recipe is recorded.'
+    }</p>`;
+  }
+  return `<div class="tree-node">
+    <div class="tree-head">${miniMon(m)}${famBadge(m.family)}${tag}</div>
+    ${body}
+  </div>`;
+}
+
+/** The whole making-of tree for a child: its routes, then the routes of each parent,
+ *  down to the monsters no recipe reaches. */
+function treeHtml(m: Monster): string {
+  const budget = { n: 0 };
+  return `<div class="tree">${treeNode({ m }, new Set(), 0, budget)}</div>`;
+}
+
+function childPicker(picked: Monster | undefined): string {
+  return `<div class="combo-field" style="max-width:560px">
+    <label class="small muted" for="childPick">Child specimen to make</label>
+    ${comboInput('childPick', picked?.name ?? '', `Name or Japanese name among ${CHILD_LIST.length} monsters…`)}
   </div>
-  <p class="small muted" style="margin:8px 0 0">
-    Pick a child and the calculator fills the parents it can derive from the data: the printed two-monster recipe,
-    the family recipe (with its “Any &lt;family&gt;” parent), the four grandparents of a 4体配合, or a rank-synthesis
-    pair whose higher parent sits in the child’s rank-value window.
+  <p class="small muted" style="margin:10px 0 0">
+    Type to filter the ${CHILD_LIST.length} monsters that have a printed recipe or a rank-synthesis window on their
+    English or Japanese name, then pick one with the arrow keys and Enter (or a click). The tree below shows every
+    printed recipe for the child and, under each parent, the recipe that makes that parent, down to the monsters no
+    recipe is recorded for. Picking a child also fills the calculators at the top from its first route.
   </p>`;
 }
 
 function isRebirth(m: Monster): boolean {
   return Boolean(m.obtain.rebirth || m.obtain.other === 'Rebirth monster');
-}
-
-function recipeCards(m: Monster): string {
-  return (m.breed?.recipes ?? [])
-    .map((r) => `<div class="card" style="margin-bottom:10px">${recipeHtml(r, m)}</div>`)
-    .join('');
 }
 
 function rebirthTable(): string {
@@ -595,7 +747,7 @@ export function render(params: URLSearchParams): Page {
     .map((id) => resolveMonster(id));
   const four = [0, 1, 2, 3].map((i) => fourInit[i]);
   const initialFour = fourResultHtml(four);
-  const initialRecipe = picked ? recipeCards(picked) : '';
+  const initialTree = picked ? treeHtml(picked) : '';
 
   return {
     title: 'Synthesis',
@@ -632,7 +784,8 @@ export function render(params: URLSearchParams): Page {
           Each parent field is a combobox: type to filter the 908 monsters on their English or Japanese name, then
           use the arrow keys and Enter (or click) to pick one. A family recipe (種族系統配合) opens here with the
           second parent already set to <em>Any &lt;family&gt;</em>, which stands for any monster of that family.
-          Picking a child under <a href="#child-picker">Make a chosen child</a> fills both parents for you.
+          Picking a child under <a href="#child-picker">Make a chosen child</a> fills both parents for you and draws
+          its whole tree.
         </p>
       </section>
 
@@ -649,12 +802,13 @@ export function render(params: URLSearchParams): Page {
 
       <section class="card" id="child-picker">
         <div class="card-head"><h2>Make a chosen child</h2><span class="muted small">特殊配合 · 4体配合 · 位階配合</span></div>
-        ${childPicker()}
-        <div id="childOut" style="margin-top:12px">${initialRecipe}</div>
+        ${childPicker(picked)}
+        <div id="childOut" style="margin-top:12px">${initialTree}</div>
         <p class="small muted" style="margin:12px 0 0">
-          Every recipe shown is printed on the page of the monster it creates. A family chip means any monster of
-          that family works as the other parent (種族系統配合). Four-monster recipes need all four grandparents,
-          not just the two parents. Choosing a child writes its route straight into the calculators above.
+          Every recipe in the tree is printed on the page of the monster it creates; the rank-synthesis branch is
+          derived from the child’s 位階 window. A family chip means any monster of that family works as the other
+          parent (種族系統配合). Four-monster recipes need all four grandparents, not just the two parents. Choosing
+          a child writes its first route straight into the calculators above.
         </p>
       </section>
 
@@ -784,65 +938,34 @@ export function render(params: URLSearchParams): Page {
         });
       }
 
-      const pick = document.getElementById('childPick') as HTMLSelectElement | null;
+      const pick = document.getElementById('childPick') as HTMLInputElement | null;
       const childOut = document.getElementById('childOut');
-      const childFilter = document.getElementById('childFilter') as HTMLInputElement | null;
       if (pick && childOut) {
-        if (picked) pick.value = picked.id;
-        childFilter?.addEventListener('input', () => {
-          const q = childFilter.value.trim().toLowerCase();
-          const keep = pick.value;
-          pick.innerHTML = childOptionList(
-            q ? CHILD_LIST.filter((m) => `${m.name}\n${m.jp}`.toLowerCase().includes(q)) : CHILD_LIST,
-          );
-          // Assigning a value the new list no longer holds clears the select.
-          pick.value = keep;
-        });
+        // The child list reuses the parent combobox — same icon, rank, 位階 and
+        // keyboard handling — over the monsters the data can produce.
+        attachCombo(pick, (raw) => comboMatches(raw, CHILD_ITEMS));
 
-        /** Fills the calculators from the first route the data gives for a child: a
-         *  printed recipe, or the rank-value window of a same-family pair. Returns the
-         *  line printed under the recipes so the source of the fill is never implied. */
-        const fillParents = (m: Monster): string => {
-          const r = m.breed?.recipes?.[0];
-          const ids = (r?.ingredients ?? []).flatMap((i) => (i.id ? [i.id] : []));
-          const nameOf = (id?: string): string => (id && MONSTER_BY_ID.get(id)?.name) || '';
-          const win = r ? null : rankParentWindow(m);
-          // Only one route is written per choice, so both calculators start empty.
+        /** Writes the child’s first route into both calculators and reports whether the
+         *  data had one, so the line under the tree never claims more than it filled. */
+        const fillParents = (m: Monster): boolean => {
+          const route = routesFor(m, true)[0];
           let a = '';
           let b = '';
           let fourNames = ['', '', '', ''];
-          let note: string;
-          if (r?.size === 4) {
-            fourNames = [0, 1, 2, 3].map((i) => nameOf(ids[i]));
-            note = 'Filled the four grandparents from the printed 4体配合 recipe.';
-          } else if (r?.size === 2) {
-            a = nameOf(ids[0]);
-            b = r.family ? `Any ${r.family}` : nameOf(ids[1]);
-            note = `Filled the parents from the printed ${r.family ? 'family' : 'two-monster'} recipe.`;
-          } else if (win) {
-            // Only the higher parent must sit in the window, so pair it with another
-            // monster of the family below it — the previous form of the ladder.
-            const hi = win.monsters[win.monsters.length - 1];
-            const other =
-              win.monsters.find((x) => x !== hi) ??
-              MONSTERS.filter((x) => x.family === hi.family && x !== hi && rankNo(x) < rankNo(hi)).pop() ??
-              MONSTERS.filter((x) => x.family !== '???' && rankNo(x) < rankNo(hi)).pop();
-            a = hi.name;
-            b = other?.name ?? '';
-            const band =
-              win.min === win.max
-                ? `a rank value of ${win.min}`
-                : `a rank value between ${win.min} and ${win.max}`;
-            note = `No printed recipe: filled a rank-synthesis pair whose higher parent has ${band}.`;
-          } else {
-            note = 'No printed recipe and no rank-value window are recorded for this monster.';
+          if (route?.parents.length === 4) {
+            fourNames = [0, 1, 2, 3].map((i) => route.parents[i]?.m?.name ?? '');
+          } else if (route) {
+            a = route.parents[0]?.m?.name ?? '';
+            b = route.parents[1]?.family
+              ? `Any ${route.parents[1].family}`
+              : route.parents[1]?.m?.name ?? '';
           }
           inputA.value = a;
           inputB.value = b;
           fourEls.forEach((el, i) => {
             if (el) el.value = fourNames[i] ?? '';
           });
-          return note;
+          return Boolean(route);
         };
 
         pick.addEventListener('change', () => {
@@ -851,8 +974,12 @@ export function render(params: URLSearchParams): Page {
             childOut.innerHTML = '';
             return;
           }
-          const note = fillParents(m);
-          childOut.innerHTML = `${recipeCards(m)}<p class="small muted" style="margin:0">${esc(note)}</p>`;
+          const filled = fillParents(m);
+          childOut.innerHTML = `${treeHtml(m)}<p class="small muted" style="margin:0">${
+            filled
+              ? 'The calculators above are filled from the first route shown.'
+              : 'No printed recipe and no rank-value window are recorded for this monster, so the calculators were cleared.'
+          }</p>`;
           sync(m.id);
         });
       }
