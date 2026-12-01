@@ -2,6 +2,8 @@ import type { Page } from '../app';
 import {
   FAMILIES,
   MONSTERS,
+  MONSTER_BY_ID,
+  MONSTER_BY_JP,
   RANKS,
   TRAIT_DETAIL_BY_JP,
   traitHref,
@@ -22,7 +24,7 @@ import {
   resultFamilyFor as resultFor,
   topRankSynth as topInFamily,
 } from '../lib';
-import type { BreedRecipe, Monster, RecipeEntry } from '../lib';
+import type { BreedRecipe, Monster } from '../lib';
 import { traitEn } from '../i18n';
 
 /* ------------------------------------------------------------ plus values */
@@ -140,10 +142,6 @@ const PAIR_RECIPES: PairRecipe[] = RECIPES.flatMap(({ result, recipe }) => {
   return [];
 });
 
-function fourBodyMatches(a: Monster, b: Monster): RecipeEntry[] {
-  return fourMonsterRecipes(a, b);
-}
-
 function specialMatches(a: ParentRef, b: ParentRef): PairRecipe[] {
   const famOf = (p: ParentRef): string | undefined => p.family ?? p.m?.family;
   return PAIR_RECIPES.filter(({ recipe, ids }) => {
@@ -205,14 +203,12 @@ function rankCandidates(a: Monster, b: Monster): Candidate[] {
 
 /* ------------------------------------------------------------ rendering */
 
+const MONSTER_BY_NAME = new Map(MONSTERS.map((m) => [m.name.toLowerCase(), m]));
+
 function resolveMonster(value: string): Monster | undefined {
-  const q = value.trim().toLowerCase();
+  const q = value.trim();
   if (!q) return undefined;
-  return (
-    MONSTERS.find((m) => m.id.toLowerCase() === q) ??
-    MONSTERS.find((m) => m.name.toLowerCase() === q) ??
-    MONSTERS.find((m) => m.jp === value.trim())
-  );
+  return MONSTER_BY_ID.get(q.toLowerCase()) ?? MONSTER_BY_NAME.get(q.toLowerCase()) ?? MONSTER_BY_JP.get(q);
 }
 
 /** “Any Dragon” in a parent field means the whole family, the way a family recipe
@@ -240,10 +236,10 @@ function familyRef(name: string | null): ParentRef | undefined {
 /* ------------------------------------------------------------ comboboxes */
 
 /** One row of a parent combobox: a named monster, or the “Any <family>” wildcard a
- *  family recipe accepts. */
+ *  family recipe accepts. `hay` is the lower-cased text the filter matches once. */
 interface ComboItem {
   value: string;
-  label: string;
+  hay: string;
   m?: Monster;
   family?: string;
 }
@@ -251,34 +247,33 @@ interface ComboItem {
 const COMBO_ITEMS: ComboItem[] = [
   ...[...MONSTERS]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((m) => ({ value: m.name, label: m.name, m })),
-  ...FAMILIES.map((family) => ({ value: `Any ${family}`, label: `Any ${family}`, family })),
+    .map((m) => ({ value: m.name, hay: `${m.name}\n${m.jp}`.toLowerCase(), m })),
+  ...FAMILIES.map((family) => ({
+    value: `Any ${family}`,
+    hay: `any ${family}`.toLowerCase(),
+    family,
+  })),
 ];
 
-/** Up to 40 options, filtered on the English and Japanese names (and the “Any X”
+/** Up to 40 options matching the English or Japanese name (and the “Any X”
  *  wildcards). An empty box lists the A–Z head of the dex so the list is never blank. */
-function comboMatches(raw: string, limit = 40): ComboItem[] {
+function comboMatches(raw: string): ComboItem[] {
   const q = raw.trim().toLowerCase();
   if (!q) return COMBO_ITEMS.slice(0, 30);
-  const out: ComboItem[] = [];
-  for (const item of COMBO_ITEMS) {
-    const hay = item.m ? `${item.m.name}\n${item.m.jp}`.toLowerCase() : item.label.toLowerCase();
-    if (hay.includes(q)) out.push(item);
-    if (out.length >= limit) break;
-  }
-  return out;
+  return COMBO_ITEMS.filter((item) => item.hay.includes(q)).slice(0, 40);
 }
 
 function comboItemHtml(item: ComboItem): string {
-  const meta = item.m
-    ? `${rankBadge(item.m.rank)} <span class="small muted">${rankNo(item.m)}</span>`
+  const m = item.m;
+  const icon = m
+    ? `<img src="${iconSrc(m.icon)}" alt="" width="26" height="26" loading="lazy" />`
+    : '<span class="combo-dot" aria-hidden="true">?</span>';
+  const name = m ? esc(m.name) : `Any ${esc(item.family ?? '')}`;
+  const meta = m
+    ? `${rankBadge(m.rank)} <span class="small muted">${rankNo(m)}</span>`
     : famBadge(item.family ?? '');
-  const label = item.m
-    ? `<span class="combo-name">${esc(item.m.name)}</span><span class="jp">${esc(item.m.jp)}</span>`
-    : `<span class="combo-name">Any ${esc(item.family ?? '')}</span><span class="jp">family parent</span>`;
   return `<button type="button" class="combo-item" role="option" data-value="${esc(item.value)}">
-    ${item.m ? `<img src="${iconSrc(item.m.icon)}" alt="" width="26" height="26" loading="lazy" />` : '<span class="combo-dot" aria-hidden="true">?</span>'}
-    ${label}
+    ${icon}<span class="combo-name">${name}</span><span class="jp">${m ? esc(m.jp) : 'family parent'}</span>
     <span class="combo-meta">${meta}</span>
   </button>`;
 }
@@ -305,8 +300,6 @@ function attachCombo(input: HTMLInputElement): void {
     active = -1;
   };
 
-  const options = (): HTMLElement[] => Array.from(list.querySelectorAll<HTMLElement>('.combo-item'));
-
   const choose = (value: string): void => {
     input.value = value;
     close();
@@ -326,7 +319,7 @@ function attachCombo(input: HTMLInputElement): void {
   input.addEventListener('focus', open);
   input.addEventListener('input', open);
   input.addEventListener('keydown', (ev) => {
-    const rows = options();
+    const rows = Array.from(list.querySelectorAll<HTMLElement>('.combo-item'));
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
       if (list.hidden) {
         open();
@@ -461,7 +454,7 @@ function resultsHtml(a: ParentRef, b: ParentRef, plus = 0): string {
     );
   }
 
-  const four = fourBodyMatches(ma, mb);
+  const four = fourMonsterRecipes(ma, mb);
   if (four.length) {
     blocks.push(`<div class="notice info"><p><strong>Four-monster recipe.</strong> These two are ingredients in a
       recipe that also needs the other grandparents listed below.</p></div>
@@ -511,10 +504,21 @@ function plusOptions(selected: string): string {
   ).join('');
 }
 
+function childLabel(m: Monster): string {
+  const kind = m.breed?.recipes.length ? ' · printed recipe' : '';
+  const window = rankParentWindow(m) ? ' · rank synthesis' : '';
+  return `${m.name} — ${m.rank}${kind}${window}`;
+}
+
+const CHILD_LIST = MONSTERS.filter(
+  (m) => (m.breed?.recipes.length ?? 0) > 0 || rankParentWindow(m),
+).sort((a, b) => rankNo(a) - rankNo(b) || a.name.localeCompare(b.name));
+
+function childOptionList(list: Monster[]): string {
+  return list.map((m) => `<option value="${esc(m.id)}">${esc(childLabel(m))}</option>`).join('');
+}
+
 function childPicker(): string {
-  const list = MONSTERS.filter(
-    (m) => (m.breed?.recipes.length ?? 0) > 0 || rankParentWindow(m) !== null,
-  ).sort((a, b) => rankNo(a) - rankNo(b) || a.name.localeCompare(b.name));
   return `<div class="grid cols-2" style="align-items:end">
     <label class="small muted" style="display:grid;gap:4px">
       Filter the child list
@@ -523,14 +527,7 @@ function childPicker(): string {
     <label class="small muted" style="display:grid;gap:4px">
       Child specimen to make
       <select class="field" id="childPick">
-        ${list
-          .map(
-            (m) =>
-              `<option value="${esc(m.id)}">${esc(m.name)} — ${esc(m.rank)}${
-                m.breed?.recipes.length ? ' · printed recipe' : ''
-              }${rankParentWindow(m) ? ' · rank synthesis' : ''}</option>`,
-          )
-          .join('')}
+        ${childOptionList(CHILD_LIST)}
       </select>
     </label>
   </div>
@@ -543,6 +540,12 @@ function childPicker(): string {
 
 function isRebirth(m: Monster): boolean {
   return Boolean(m.obtain.rebirth || m.obtain.other === 'Rebirth monster');
+}
+
+function recipeCards(m: Monster): string {
+  return (m.breed?.recipes ?? [])
+    .map((r) => `<div class="card" style="margin-bottom:10px">${recipeHtml(r, m)}</div>`)
+    .join('');
 }
 
 function rebirthTable(): string {
@@ -592,10 +595,7 @@ export function render(params: URLSearchParams): Page {
     .map((id) => resolveMonster(id));
   const four = [0, 1, 2, 3].map((i) => fourInit[i]);
   const initialFour = fourResultHtml(four);
-  const initialRecipe = picked
-    ? picked.breed?.recipes.map((r) => `<div class="card" style="margin-bottom:10px">${recipeHtml(r, picked)}</div>`).join('') ??
-      ''
-    : '';
+  const initialRecipe = picked ? recipeCards(picked) : '';
 
   return {
     title: 'Synthesis',
@@ -746,6 +746,7 @@ export function render(params: URLSearchParams): Page {
       const urlNow = (r?: string): string => {
         const pa = resolveParent(inputA.value);
         const pb = resolveParent(inputB.value);
+        const fourParam = fourIds().join(',');
         // A family parent travels as `af`/`bf` so the URL (and the link from a monster
         // page) still opens with “Any <family>” in the field.
         return hashFor('breeding', {
@@ -755,12 +756,14 @@ export function render(params: URLSearchParams): Page {
           bf: pb?.m ? undefined : pb?.family,
           pa: plusKeyOf(plusSelA?.value) || undefined,
           pb: plusKeyOf(plusSelB?.value) || undefined,
-          four: fourIds().length ? fourIds().join(',') : undefined,
+          four: fourParam || undefined,
           r: r ?? params.get('r') ?? undefined,
         });
       };
 
-      const paint = (): void => {
+      /** Re-renders both calculators from the fields and keeps the URL in step. Every
+       *  change runs it, so a value typed, picked or cleared lands in one place. */
+      const sync = (r?: string): void => {
         const pa = resolveParent(inputA.value);
         const pb = resolveParent(inputB.value);
         parents.innerHTML = `${pa ? parentCard(pa, plusOf(plusSelA)) : ''}${pb ? parentCard(pb, plusOf(plusSelB)) : ''}`;
@@ -768,96 +771,78 @@ export function render(params: URLSearchParams): Page {
           pa && pb
             ? resultsHtml(pa, pb, pairPlus())
             : '<p class="muted small">Name two monsters — or pick them from the list — to see what the pair produces.</p>';
-        history.replaceState(null, '', urlNow());
+        if (fourOut) fourOut.innerHTML = fourResultHtml(readFour());
+        history.replaceState(null, '', urlNow(r));
       };
-
-      const paintFour = (): void => {
-        if (!fourOut) return;
-        fourOut.innerHTML = fourResultHtml(readFour());
-        history.replaceState(null, '', urlNow());
-      };
-      for (const el of fourEls) {
-        el?.addEventListener('change', paintFour);
+      for (const el of [inputA, inputB, ...fourEls, plusSelA, plusSelB]) {
+        el?.addEventListener('change', () => sync());
+      }
+      // Enter on text that was typed but not picked must behave like a change too.
+      for (const el of [inputA, inputB, ...fourEls]) {
         el?.addEventListener('keydown', (ev) => {
-          if (ev.key === 'Enter') paintFour();
+          if (ev.key === 'Enter') sync();
         });
       }
-      inputA.addEventListener('change', paint);
-      inputB.addEventListener('change', paint);
-      plusSelA?.addEventListener('change', paint);
-      plusSelB?.addEventListener('change', paint);
-      inputA.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') paint();
-      });
-      inputB.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') paint();
-      });
 
       const pick = document.getElementById('childPick') as HTMLSelectElement | null;
       const childOut = document.getElementById('childOut');
       const childFilter = document.getElementById('childFilter') as HTMLInputElement | null;
       if (pick && childOut) {
         if (picked) pick.value = picked.id;
-        const childOptions = Array.from(pick.options).map((o) => ({
-          value: o.value,
-          text: o.textContent ?? '',
-        }));
         childFilter?.addEventListener('input', () => {
           const q = childFilter.value.trim().toLowerCase();
           const keep = pick.value;
-          pick.innerHTML = childOptions
-            .filter((o) => !q || o.text.toLowerCase().includes(q))
-            .map((o) => `<option value="${esc(o.value)}">${esc(o.text)}</option>`)
-            .join('');
-          pick.value = childOptions.some((o) => o.value === keep) ? keep : '';
+          pick.innerHTML = childOptionList(
+            q ? CHILD_LIST.filter((m) => `${m.name}\n${m.jp}`.toLowerCase().includes(q)) : CHILD_LIST,
+          );
+          // Assigning a value the new list no longer holds clears the select.
+          pick.value = keep;
         });
 
-        /** Fills the calculator from the first route the data gives for a child: a
+        /** Fills the calculators from the first route the data gives for a child: a
          *  printed recipe, or the rank-value window of a same-family pair. Returns the
          *  line printed under the recipes so the source of the fill is never implied. */
         const fillParents = (m: Monster): string => {
-          // Only one route is written per choice, so drop whatever the other calculator
-          // still holds from a previous child.
-          fourEls.forEach((el) => {
-            if (el) el.value = '';
-          });
           const r = m.breed?.recipes?.[0];
+          const ids = (r?.ingredients ?? []).flatMap((i) => (i.id ? [i.id] : []));
+          const nameOf = (id?: string): string => (id && MONSTER_BY_ID.get(id)?.name) || '';
+          const win = r ? null : rankParentWindow(m);
+          // Only one route is written per choice, so both calculators start empty.
+          let a = '';
+          let b = '';
+          let fourNames = ['', '', '', ''];
+          let note: string;
           if (r?.size === 4) {
-            const ids = r.ingredients.map((i) => i.id).filter((x): x is string => Boolean(x));
-            fourEls.forEach((el, i) => {
-              if (el) el.value = ids[i] ?? '';
-            });
-            inputA.value = '';
-            inputB.value = '';
-            return 'Filled the four grandparents from the printed 4体配合 recipe.';
-          }
-          if (r?.size === 2) {
-            const ids = [...new Set(r.ingredients.map((i) => i.id).filter((x): x is string => Boolean(x)))];
-            const first = MONSTERS.find((x) => x.id === ids[0]);
-            inputA.value = first?.name ?? '';
-            if (r.family) {
-              inputB.value = `Any ${r.family}`;
-            } else {
-              inputB.value = MONSTERS.find((x) => x.id === ids[1])?.name ?? '';
-            }
-            return `Filled the parents from the printed ${r.family ? 'family' : 'two-monster'} recipe.`;
-          }
-          const win = rankParentWindow(m);
-          if (win) {
+            fourNames = [0, 1, 2, 3].map((i) => nameOf(ids[i]));
+            note = 'Filled the four grandparents from the printed 4体配合 recipe.';
+          } else if (r?.size === 2) {
+            a = nameOf(ids[0]);
+            b = r.family ? `Any ${r.family}` : nameOf(ids[1]);
+            note = `Filled the parents from the printed ${r.family ? 'family' : 'two-monster'} recipe.`;
+          } else if (win) {
+            // Only the higher parent must sit in the window, so pair it with another
+            // monster of the family below it — the previous form of the ladder.
             const hi = win.monsters[win.monsters.length - 1];
             const other =
-              win.monsters.filter((x) => x.id !== hi.id).pop() ??
-              MONSTERS.filter((x) => x.family === hi.family && x.id !== hi.id && rankNo(x) <= rankNo(hi)).pop() ??
-              MONSTERS.filter((x) => x.family !== hi.family && x.family !== '???' && rankNo(x) <= rankNo(hi)).pop();
-            inputA.value = hi.name;
-            inputB.value = other?.name ?? '';
+              win.monsters.find((x) => x !== hi) ??
+              MONSTERS.filter((x) => x.family === hi.family && x !== hi && rankNo(x) < rankNo(hi)).pop() ??
+              MONSTERS.filter((x) => x.family !== '???' && rankNo(x) < rankNo(hi)).pop();
+            a = hi.name;
+            b = other?.name ?? '';
             const band =
               win.min === win.max
                 ? `a rank value of ${win.min}`
                 : `a rank value between ${win.min} and ${win.max}`;
-            return `No printed recipe: filled a rank-synthesis pair whose higher parent has ${band}.`;
+            note = `No printed recipe: filled a rank-synthesis pair whose higher parent has ${band}.`;
+          } else {
+            note = 'No printed recipe and no rank-value window are recorded for this monster.';
           }
-          return 'No printed recipe and no rank-value window are recorded for this monster.';
+          inputA.value = a;
+          inputB.value = b;
+          fourEls.forEach((el, i) => {
+            if (el) el.value = fourNames[i] ?? '';
+          });
+          return note;
         };
 
         pick.addEventListener('change', () => {
@@ -867,12 +852,8 @@ export function render(params: URLSearchParams): Page {
             return;
           }
           const note = fillParents(m);
-          childOut.innerHTML = `${(m.breed?.recipes ?? [])
-            .map((r) => `<div class="card" style="margin-bottom:10px">${recipeHtml(r, m)}</div>`)
-            .join('')}<p class="small muted" style="margin:0">${esc(note)}</p>`;
-          paint();
-          paintFour();
-          history.replaceState(null, '', urlNow(m.id));
+          childOut.innerHTML = `${recipeCards(m)}<p class="small muted" style="margin:0">${esc(note)}</p>`;
+          sync(m.id);
         });
       }
     },
