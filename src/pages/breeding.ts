@@ -605,34 +605,37 @@ function groupRefs(refs: ParentRef[]): { ref: ParentRef; n: number }[] {
   return groups;
 }
 
-/** A parent shown without its own recipe, used for the derived rank-synthesis pair. */
-function leafNode(p: ParentRef, count = 1): string {
-  if (!p.m) {
-    const family = p.family ?? '';
-    return `<div class="tree-node">
-      <div class="tree-head"><strong>Any ${esc(family)}</strong>${famBadge(family)}</div>
-    </div>`;
-  }
-  const tag = count > 1 ? `<span class="badge tag">×${count}</span>` : '';
-  return `<div class="tree-node">
-    <div class="tree-head">${miniMon(p.m)}${famBadge(p.m.family)}${tag}</div>
-  </div>`;
+/** One route as the tree draws it: the line that says where it comes from and the
+ *  altar slots it needs. */
+interface TreeBranch {
+  note: string;
+  printed: boolean;
+  kids: TreeSon[];
 }
 
-function treeNode(
+/** A node of the making-of tree. `branches` is empty for a monster no printed recipe
+ *  reaches, for an “Any <family>” slot and for the parents of the rank-synthesis pair. */
+interface TreeSon {
+  ref: ParentRef;
+  count: number;
+  depth: number;
+  branches: TreeBranch[];
+  /** A sentence shown instead of recipes: why this node stops here. */
+  note?: string;
+  looped?: boolean;
+}
+
+/** Builds the tree once, so the renderer stays a plain string join. Repeats of one
+ *  recipe slot collapse into a single node with a `×n` chip. */
+function treeSon(
   p: ParentRef,
   path: Set<string>,
   depth: number,
   budget: { n: number },
   count = 1,
-): string {
-  if (!p.m) {
-    const family = p.family ?? '';
-    return `<div class="tree-node">
-      <div class="tree-head"><strong>Any ${esc(family)}</strong>${famBadge(family)}</div>
-      <p class="small muted tree-note">Any monster of this family fills this slot.</p>
-    </div>`;
-  }
+): TreeSon {
+  const son: TreeSon = { ref: p, count, depth, branches: [] };
+  if (!p.m) return son;
   const m = p.m;
   budget.n += 1;
   const looped = path.has(m.id);
@@ -641,38 +644,85 @@ function treeNode(
   // level repeats the same ladders until the real recipes are lost.
   const routes = routesFor(m, depth === 0);
   const expand = !looped && routes.length > 0 && depth < TREE_DEPTH && budget.n <= TREE_NODES;
-  const tag = count > 1 ? `<span class="badge tag">×${count}</span>` : '';
-  let body: string;
   if (expand) {
     const next = new Set(path).add(m.id);
-    body = `<div class="tree-routes">${routes
-      .map((route) => {
-        const kids = groupRefs(route.parents)
-          .map((g) =>
-            route.printed ? treeNode(g.ref, next, depth + 1, budget, g.n) : leafNode(g.ref, g.n),
-          )
-          .join('');
-        return `<div class="tree-route">
-          <p class="small muted tree-note">${esc(route.note)}</p>
-          <div class="tree-kids">${kids}</div>
-        </div>`;
-      })
-      .join('')}</div>`;
+    son.branches = routes.map((route) => ({
+      note: route.note,
+      printed: route.printed,
+      kids: groupRefs(route.parents).map((g) =>
+        route.printed
+          ? treeSon(g.ref, next, depth + 1, budget, g.n)
+          : { ref: g.ref, count: g.n, depth: depth + 1, branches: [] },
+      ),
+    }));
   } else if (looped) {
-    body = `<p class="small muted tree-note">Already shown above — the recipe chain loops here.</p>`;
+    son.looped = true;
+    son.note = 'Loops back to a monster already shown above';
   } else if (routes.some((r) => r.printed)) {
-    const why = budget.n > TREE_NODES ? 'The tree stops at its size limit' : 'Deeper recipes';
-    body = `<p class="small muted tree-note">${why} — open <a href="#/monster/${encodeURIComponent(m.id)}">its page</a> for the rest.</p>`;
+    son.note = budget.n > TREE_NODES ? 'Deeper recipes — the tree stops at its size limit' : 'Deeper recipes — see its page';
   } else {
-    body = `<p class="small muted tree-note">${
-      rankParentWindow(m)
-        ? 'No printed recipe is recorded — rank synthesis can still reach it.'
-        : 'No printed recipe is recorded.'
-    }</p>`;
+    son.note = rankParentWindow(m) ? 'No printed recipe — rank synthesis can still reach it' : 'No printed recipe recorded';
   }
-  return `<div class="tree-node">
-    <div class="tree-head">${miniMon(m)}${famBadge(m.family)}${tag}</div>
-    ${body}
+  return son;
+}
+
+const TREE_CHEVRON = `<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M5.5 2.5 11 8l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+/** The card of a monster node: portrait, names, letter rank, family and 位階, plus
+ *  the child / `×n` chips and the line that says why the node stops. The whole card
+ *  links to the monster page, so that line needs no link of its own. */
+function treeCard(m: Monster, depth: number, count: number, note?: string): string {
+  const chips = [
+    depth === 0 ? '<span class="badge tnode-role">Child</span>' : '',
+    count > 1 ? `<span class="badge tag tnode-count">×${count}</span>` : '',
+  ].join('');
+  return `<a class="tnode-card" href="#/monster/${encodeURIComponent(m.id)}">
+    <img class="tnode-icon" src="${iconSrc(m.icon)}" alt="" width="36" height="36" loading="lazy" />
+    <span class="tnode-main">
+      <span class="tnode-name">${esc(m.name)}${chips}</span>
+      <span class="tnode-meta">${rankBadge(m.rank)}${famBadge(m.family)}<span class="tnode-jp" lang="ja">${esc(m.jp)}</span><span class="tnode-rank">位階 ${rankNo(m)}</span></span>
+      ${note ? `<span class="tnode-sub">${esc(note)}</span>` : ''}
+    </span>
+  </a>`;
+}
+
+/** The “Any <family>” slot of a family recipe. It is not one monster, so it links
+ *  nowhere and has nothing to unfold. */
+function familyCard(family: string): string {
+  return `<div class="tnode-card is-family">
+    <span class="tnode-main">
+      <span class="tnode-name">Any ${esc(family)} monster</span>
+      <span class="tnode-meta">${famBadge(family)}<span>any monster of this family fills the slot</span></span>
+    </span>
+  </div>`;
+}
+
+/** One node as an `<li>`: a row (arrow + card) and, when it has routes, the branch
+ *  list behind that arrow. The root and first generation start unfolded; deeper
+ *  generations stay folded so the tree reads as three levels, not sixty cards. */
+function treeNodeHtml(son: TreeSon): string {
+  const p = son.ref;
+  const root = son.depth === 0;
+  const hasKids = son.branches.length > 0;
+  const open = hasKids && son.depth <= 1;
+  const label = p.m ? p.m.name : `Any ${p.family ?? ''}`;
+  const toggle = hasKids
+    ? `<button class="tnode-toggle" type="button" aria-expanded="${open}" aria-label="Recipe: ${esc(label)}">${TREE_CHEVRON}</button>`
+    : '<span class="tnode-dot" aria-hidden="true"></span>';
+  const head = p.m ? treeCard(p.m, son.depth, son.count, son.note) : familyCard(p.family ?? '');
+  const body = hasKids
+    ? `<div class="tnode-body"${open ? '' : ' hidden'}>${son.branches.map(treeBranchHtml).join('')}</div>`
+    : '';
+  return `<li class="tnode${root ? ' is-root' : ''}${hasKids ? ' has-kids' : ''}${open ? ' open' : ''}" data-depth="${son.depth}">
+    <div class="tnode-row">${toggle}${head}</div>${body ? `\n    ${body}` : ''}
+  </li>`;
+}
+
+/** One way to make the node above: its source line, then the altar slots it needs. */
+function treeBranchHtml(b: TreeBranch): string {
+  return `<div class="tree-branch${b.printed ? '' : ' is-rank'}">
+    <p class="tree-branch-note">${esc(b.note)}</p>
+    <ul class="tree-list">${b.kids.map(treeNodeHtml).join('')}</ul>
   </div>`;
 }
 
@@ -680,7 +730,22 @@ function treeNode(
  *  down to the monsters no recipe reaches. */
 function treeHtml(m: Monster): string {
   const budget = { n: 0 };
-  return `<div class="tree">${treeNode({ m }, new Set(), 0, budget)}</div>`;
+  const root = treeSon({ m }, new Set(), 0, budget);
+  const routes = root.branches.length;
+  return `<div class="tree">
+    <div class="tree-bar">
+      <p class="small muted">${
+        routes
+          ? `${routes} route${routes === 1 ? '' : 's'} make${routes === 1 ? 's' : ''} this child.`
+          : 'No route is recorded for this child.'
+      } Open a monster’s arrow to unfold how it is made.</p>
+      <div class="tree-actions">
+        <button class="btn ghost" type="button" data-tree="expand">Expand all</button>
+        <button class="btn ghost" type="button" data-tree="collapse">Collapse all</button>
+      </div>
+    </div>
+    <ul class="tree-list tree-root">${treeNodeHtml(root)}</ul>
+  </div>`;
 }
 
 function childPicker(picked: Monster | undefined): string {
@@ -690,9 +755,10 @@ function childPicker(picked: Monster | undefined): string {
   </div>
   <p class="small muted" style="margin:10px 0 0">
     Type to filter the ${CHILD_LIST.length} monsters that have a printed recipe or a rank-synthesis window on their
-    English or Japanese name, then pick one with the arrow keys and Enter (or a click). The tree below shows every
-    printed recipe for the child and, under each parent, the recipe that makes that parent, down to the monsters no
-    recipe is recorded for. Picking a child also fills the calculators at the top from its first route.
+    English or Japanese name, then pick one with the arrow keys and Enter (or a click). The tree below starts at the
+    child and unfolds each parent into the recipe that makes it; open or fold any monster with the arrow in front of
+    its card, or use <em>Expand all</em> / <em>Collapse all</em>. Picking a child also fills the calculators at the top
+    from its first route.
   </p>`;
 }
 
@@ -807,8 +873,9 @@ export function render(params: URLSearchParams): Page {
         <p class="small muted" style="margin:12px 0 0">
           Every recipe in the tree is printed on the page of the monster it creates; the rank-synthesis branch is
           derived from the child’s 位階 window. A family chip means any monster of that family works as the other
-          parent (種族系統配合). Four-monster recipes need all four grandparents, not just the two parents. Choosing
-          a child writes its first route straight into the calculators above.
+          parent (種族系統配合). Four-monster recipes need all four grandparents, not just the two parents. A card
+          opens its monster page; the arrow in front of it unfolds that monster’s own recipe. Choosing a child writes
+          its first route straight into the calculators above.
         </p>
       </section>
 
@@ -944,6 +1011,33 @@ export function render(params: URLSearchParams): Page {
         // The child list reuses the parent combobox — same icon, rank, 位階 and
         // keyboard handling — over the monsters the data can produce.
         attachCombo(pick, (raw) => comboMatches(raw, CHILD_ITEMS));
+
+        /** Opens or closes one node: the arrow owns `aria-expanded`, the body owns
+         *  `hidden`, so a folded tree stays readable to a screen reader. */
+        const setOpen = (li: HTMLElement, open: boolean): void => {
+          li.classList.toggle('open', open);
+          const toggle = li.querySelector<HTMLButtonElement>(':scope > .tnode-row > .tnode-toggle');
+          const bodyEl = li.querySelector<HTMLElement>(':scope > .tnode-body');
+          if (toggle) toggle.setAttribute('aria-expanded', String(open));
+          if (bodyEl) bodyEl.hidden = !open;
+        };
+
+        // One listener serves every tree drawn into #childOut: the element survives a
+        // child change, so the tree stays interactive without re-binding per render.
+        childOut.addEventListener('click', (ev) => {
+          const target = ev.target as HTMLElement | null;
+          if (!target) return;
+          const action = target.closest<HTMLElement>('[data-tree]');
+          if (action) {
+            const open = action.dataset.tree === 'expand';
+            childOut.querySelectorAll<HTMLElement>('.tnode.has-kids').forEach((li) => setOpen(li, open));
+            return;
+          }
+          const toggle = target.closest<HTMLElement>('.tnode-toggle');
+          if (!toggle) return;
+          const li = toggle.closest<HTMLElement>('.tnode');
+          if (li) setOpen(li, !li.classList.contains('open'));
+        });
 
         /** Writes the child’s first route into both calculators and reports whether the
          *  data had one, so the line under the tree never claims more than it filled. */

@@ -1608,50 +1608,236 @@ select.field:focus {
 
 /* ---------- synthesis tree ---------- */
 .tree {
-  display: grid;
-  gap: 10px;
   margin-top: 14px;
-}
-
-.tree-node {
-  min-width: 0;
-  padding: 9px 11px;
+  padding: 12px 14px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--card-2);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(200, 134, 43, 0.06), transparent 140px), var(--card-2);
 }
 
-.tree > .tree-node {
-  background: var(--card);
-  border-color: var(--gold);
-}
-
-.tree-head {
+.tree-bar {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.tree-bar p {
+  margin: 0;
+  max-width: 60ch;
+}
+.tree-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.tree-actions .btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.tree-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tree-root {
+  margin-top: 12px;
+}
+
+.tnode {
+  position: relative;
+  min-width: 0;
+}
+
+/* Connector: the spine comes from .tnode-body, the elbow from each child row. */
+.tnode-body {
+  margin: 8px 0 2px 11px;
+  padding-left: 22px;
+  border-left: 1px solid var(--line);
+}
+
+.tnode-row {
+  position: relative;
+  display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.tree-note {
-  margin: 6px 0 0;
+.tnode-body > .tree-branch > .tree-list > .tnode > .tnode-row::before {
+  content: "";
+  position: absolute;
+  left: -22px;
+  top: 50%;
+  width: 17px;
+  border-top: 1px solid var(--line);
 }
 
-.tree-route + .tree-route {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--line);
-}
-
-.tree-kids {
+/* The arrow: a real button, so it is reachable with Tab and responds to Enter. */
+.tnode-toggle {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
-  gap: 8px;
-  margin-top: 8px;
-  padding-left: 12px;
-  border-left: 2px solid var(--line);
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease;
+}
+.tnode-toggle:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.tnode-toggle svg {
+  transition: transform 0.15s ease;
+}
+.tnode.open > .tnode-row > .tnode-toggle svg {
+  transform: rotate(90deg);
+}
+.tnode-toggle:focus-visible,
+.tnode-card:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 
-.tree-kids .tree-node {
+/* A leaf keeps the arrow column so cards line up at every depth. */
+.tnode-dot {
+  flex: 0 0 24px;
+  display: grid;
+  place-items: center;
+}
+.tnode-dot::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.tnode-card {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: var(--card);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.tnode-card:hover {
+  border-color: var(--gold);
+  text-decoration: none;
+  box-shadow: var(--shadow);
+}
+
+.tnode-icon {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--card-2);
+}
+
+.tnode-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.tnode-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.tnode-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.tnode-rank {
+  font-variant-numeric: tabular-nums;
+}
+.tnode-role {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #1a1206;
+  letter-spacing: 0.04em;
+}
+.tnode-count {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+/* The child to make: the one card that stands above the rest. */
+.tnode.is-root > .tnode-row > .tnode-card {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, rgba(200, 134, 43, 0.13), rgba(200, 134, 43, 0.03)), var(--card);
+  box-shadow: var(--shadow);
+}
+
+/* “Any <family>” is a slot, not a monster: dashed, no arrow, no link. */
+.tnode-card.is-family {
+  border-style: dashed;
+  background: var(--card-2);
+}
+
+.tree-branch + .tree-branch {
+  margin-top: 12px;
+}
+.tree-branch-note {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.tree-branch.is-rank .tree-branch-note {
+  padding-left: 8px;
+  border-left: 2px solid var(--teal-soft);
+}
+
+/* Why the node stops here: inside the card, so it never reads as the next node’s caption. */
+.tnode-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-style: italic;
+}
+
+@media (max-width: 560px) {
+  .tree {
+    padding: 10px;
+  }
+  .tnode-body {
+    margin-left: 8px;
+    padding-left: 14px;
+  }
+  .tnode-body > .tree-branch > .tree-list > .tnode > .tnode-row::before {
+    left: -14px;
+    width: 10px;
+  }
+  .tnode-icon {
+    flex-basis: 30px;
+    width: 30px;
+    height: 30px;
+  }
+  .tnode-card {
+    padding: 7px 8px;
+  }
 }
